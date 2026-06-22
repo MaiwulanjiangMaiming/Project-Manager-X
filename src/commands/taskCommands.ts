@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { Container } from '../core/container';
-import { TaskStatus } from '../types';
+import { Task, TaskCategory, TaskStatus, TaskPriority } from '../types';
 
 export function registerTaskCommands(
   ctx: vscode.ExtensionContext,
@@ -14,14 +14,14 @@ export function registerTaskCommands(
           await container.projectManager.createTask(
             projectId,
             title,
-            category as any,
-            priority as any
+            category as TaskCategory,
+            priority as TaskPriority
           );
         }
       }
     ),
 
-    vscode.commands.registerCommand('projectManagerPro.updateTask', async (task?: any) => {
+    vscode.commands.registerCommand('projectManagerPro.updateTask', async (task?: Task) => {
       if (task) {
         await container.projectManager.updateTask(task);
       }

@@ -24,18 +24,25 @@ export function registerWorkspaceCommands(
       const workspaceFolders = vscode.workspace.workspaceFolders;
       if (!workspaceFolders || workspaceFolders.length === 0) return;
 
-      const workspacePath = workspaceFolders[0].uri.fsPath;
       const projects = container.projectManager.getProjects();
-      const matched = projects.find((p) => p.path === workspacePath);
+      let matchedAny = false;
 
-      if (matched) {
-        matched.lastOpened = Date.now();
-        await container.projectManager.updateProject(matched);
+      for (const folder of workspaceFolders) {
+        const workspacePath = folder.uri.fsPath;
+        const matched = projects.find((p) => p.path === workspacePath);
+        if (!matched) continue;
+
+        const updated = { ...matched, lastOpened: Date.now() };
+        await container.projectManager.updateProject(updated);
         const openTasks = container.projectManager
-          .getTasks(matched.id)
+          .getTasks(updated.id)
           .filter((t) => t.status !== 'done' && t.status !== 'cancelled').length;
-        container.statusBar.update(matched, openTasks);
-        vscode.window.setStatusBarMessage(`Matched: ${matched.name}`, 3000);
+        container.statusBar.update(updated, openTasks);
+        vscode.window.setStatusBarMessage(`Matched: ${updated.name}`, 3000);
+        matchedAny = true;
+      }
+
+      if (matchedAny) {
         container.onRefreshNeeded?.();
       }
     }),
@@ -47,11 +54,13 @@ export function registerWorkspaceCommands(
         return;
       }
 
-      const items = backups.map((b) => ({
-        label: path.basename(b),
-        description: fs.statSync(b).mtime.toLocaleString(),
-        fullPath: b,
-      }));
+      const items = await Promise.all(
+        backups.map(async (b) => ({
+          label: path.basename(b),
+          description: (await fs.promises.stat(b)).mtime.toLocaleString(),
+          fullPath: b,
+        }))
+      );
 
       const selected = await vscode.window.showQuickPick(items, {
         placeHolder: 'Select a backup to restore...',

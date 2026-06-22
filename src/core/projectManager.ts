@@ -14,6 +14,8 @@ import { Storage } from './storage';
 import {
   Project,
   Task,
+  TaskCategory,
+  TaskPriority,
   TaskStatus,
   Settings,
   Tag,
@@ -29,9 +31,9 @@ export class ProjectManager {
   private context: vscode.ExtensionContext;
   private storage: Storage;
 
-  constructor(context: vscode.ExtensionContext, storage?: Storage) {
+  constructor(context: vscode.ExtensionContext, storage: Storage) {
     this.context = context;
-    this.storage = storage || new Storage(context);
+    this.storage = storage;
   }
 
   getProjects(): Project[] {
@@ -156,8 +158,7 @@ export class ProjectManager {
       await vscode.commands.executeCommand('vscode.openFolder', uri, false);
     }
 
-    project.lastOpened = Date.now();
-    await this.updateProject(project);
+    await this.updateProject({ ...project, lastOpened: Date.now() });
   }
 
   async saveCurrentProject(): Promise<string | undefined> {
@@ -167,34 +168,63 @@ export class ProjectManager {
       return;
     }
 
-    const rootPath = workspaceFolders[0].uri.fsPath;
-    const name = path.basename(rootPath);
+    let foldersToSave = workspaceFolders;
+
+    if (workspaceFolders.length > 1) {
+      const picked = await vscode.window.showQuickPick(
+        [
+          { label: 'Save all workspace folders', value: 'all' },
+          ...workspaceFolders.map((wf) => ({
+            label: path.basename(wf.uri.fsPath),
+            description: wf.uri.fsPath,
+            value: wf.uri.fsPath,
+          })),
+        ],
+        { placeHolder: 'Select workspace folders to save as projects' }
+      );
+      if (!picked) return;
+      if (picked.value !== 'all') {
+        foldersToSave = workspaceFolders.filter((wf) => wf.uri.fsPath === picked.value);
+      }
+    }
 
     const existing = this.getProjects();
-    if (existing.some((p) => p.path === rootPath)) {
-      vscode.window.showInformationMessage('Project already saved');
+    const addedNames: string[] = [];
+    const newProjects: Project[] = [];
+
+    for (const folder of foldersToSave) {
+      const rootPath = folder.uri.fsPath;
+      if (existing.some((p) => p.path === rootPath)) {
+        continue;
+      }
+      const name = path.basename(rootPath);
+      newProjects.push({
+        id: `proj-${nanoid()}`,
+        name,
+        path: rootPath,
+        tags: [],
+        enabled: true,
+        type: await this.detectProjectType(rootPath),
+        lifecycle: 'active',
+        lastOpened: Date.now(),
+      });
+      addedNames.push(name);
+    }
+
+    if (newProjects.length === 0) {
+      vscode.window.showInformationMessage('Selected workspace folder(s) already saved');
       return;
     }
 
-    const project: Project = {
-      id: `proj-${nanoid()}`,
-      name,
-      path: rootPath,
-      tags: [],
-      enabled: true,
-      type: this.detectProjectType(rootPath),
-      lifecycle: 'active',
-      lastOpened: Date.now(),
-    };
-
-    const projects = [...existing, project];
+    const projects = [...existing, ...newProjects];
     await this.storage.saveProjects(projects);
-    return name;
+    return addedNames.join(', ');
   }
 
   async deleteProject(projectId: string): Promise<void> {
     // Use storage's bulk delete which filters all associated data in one pass
     await this.storage.deleteProject(projectId);
+    this.latestSnapshotCache.delete(projectId);
   }
 
   async updateProject(project: Project): Promise<void> {
@@ -202,8 +232,10 @@ export class ProjectManager {
     const index = projects.findIndex((p) => p.id === project.id);
     if (index === -1) return;
 
-    projects[index] = { ...projects[index], ...project };
-    await this.storage.saveProjects(projects);
+    const updated = { ...projects[index], ...project };
+    const newProjects = [...projects];
+    newProjects[index] = updated;
+    await this.storage.saveProjects(newProjects);
   }
 
   async reorderProjects(reorderedProjects: Project[]): Promise<void> {
@@ -216,18 +248,14 @@ export class ProjectManager {
 
   async moveProjectToTag(projectId: string, tagId: string): Promise<void> {
     const project = this.getProjects().find((p) => p.id === projectId);
-    if (!project) return;
-    if (!project.tags.includes(tagId)) {
-      project.tags.push(tagId);
-      await this.updateProject(project);
-    }
+    if (!project || project.tags.includes(tagId)) return;
+    await this.updateProject({ ...project, tags: [...project.tags, tagId] });
   }
 
   async removeProjectFromTag(projectId: string, tagId: string): Promise<void> {
     const project = this.getProjects().find((p) => p.id === projectId);
     if (!project) return;
-    project.tags = project.tags.filter((t) => t !== tagId);
-    await this.updateProject(project);
+    await this.updateProject({ ...project, tags: project.tags.filter((t) => t !== tagId) });
   }
 
   async addTag(name: string, color: string): Promise<void> {
@@ -250,8 +278,7 @@ export class ProjectManager {
     const projects = this.getProjects();
     for (const project of projects) {
       if (project.tags.includes(tagId)) {
-        project.tags = project.tags.filter((t) => t !== tagId);
-        await this.updateProject(project);
+        await this.updateProject({ ...project, tags: project.tags.filter((t) => t !== tagId) });
       }
     }
   }
@@ -284,12 +311,17 @@ export class ProjectManager {
   }
 
   async createTask(projectId: string, task: Partial<Task>): Promise<void>;
-  async createTask(projectId: string, title: string, category: any, priority: any): Promise<void>;
+  async createTask(
+    projectId: string,
+    title: string,
+    category?: TaskCategory,
+    priority?: TaskPriority
+  ): Promise<void>;
   async createTask(
     projectId: string,
     titleOrTask: string | Partial<Task>,
-    category?: any,
-    priority?: any
+    category?: TaskCategory,
+    priority?: TaskPriority
   ): Promise<void> {
     if (typeof titleOrTask === 'string') {
       const newTask: Task = {
@@ -323,8 +355,8 @@ export class ProjectManager {
   }
 
   async updateTask(task: Task): Promise<void> {
-    task.updatedAt = Date.now();
-    await this.storage.updateTask(task);
+    const updated = { ...task, updatedAt: Date.now() };
+    await this.storage.updateTask(updated);
   }
 
   async deleteTask(taskId: string): Promise<void> {
@@ -369,13 +401,21 @@ export class ProjectManager {
     await this.storage.addChangelogEntry(entry);
   }
 
-  async createChangelog(projectId: string, version: string, changes: string): Promise<void> {
+  async createChangelog(
+    projectId: string,
+    version: string,
+    changes: Partial<Pick<ChangelogEntry, 'added' | 'changed' | 'fixed' | 'removed' | 'notes'>>
+  ): Promise<void> {
     const entry: ChangelogEntry = {
       id: `changelog-${nanoid()}`,
       projectId,
       version,
       date: Date.now(),
-      added: changes ? [changes] : [],
+      added: changes.added && changes.added.length > 0 ? changes.added : undefined,
+      changed: changes.changed && changes.changed.length > 0 ? changes.changed : undefined,
+      fixed: changes.fixed && changes.fixed.length > 0 ? changes.fixed : undefined,
+      removed: changes.removed && changes.removed.length > 0 ? changes.removed : undefined,
+      notes: changes.notes,
       visibility: 'private',
     };
     await this.storage.addChangelogEntry(entry);
@@ -415,8 +455,22 @@ export class ProjectManager {
   }
 
   async saveSnapshot(projectId: string, snapshot: ContextSnapshot): Promise<void> {
-    snapshot.projectId = projectId;
-    await this.storage.addSnapshot(snapshot);
+    const snapshotWithProject: ContextSnapshot = { ...snapshot, projectId };
+    await this.storage.addSnapshot(snapshotWithProject);
+    // Enforce retention: keep at most 50 snapshots per project to prevent
+    // unbounded growth over time.
+    await this.pruneSnapshots(projectId, 50);
+  }
+
+  /** Remove oldest snapshots beyond the retention limit for a project. */
+  private async pruneSnapshots(projectId: string, maxKeep: number): Promise<void> {
+    const snapshots = this.storage.getSnapshots().filter((s) => s.projectId === projectId);
+    if (snapshots.length <= maxKeep) return;
+    const sorted = snapshots.sort((a, b) => b.timestamp - a.timestamp);
+    const toRemove = sorted.slice(maxKeep);
+    const removeIds = new Set(toRemove.map((s) => s.id));
+    const allSnapshots = this.storage.getSnapshots().filter((s) => !removeIds.has(s.id));
+    await this.storage.saveSnapshots(allSnapshots);
   }
 
   private latestSnapshotCache = new Map<string, { snapshot: ContextSnapshot; timestamp: number }>();
@@ -460,13 +514,19 @@ export class ProjectManager {
   async batchDeleteProjects(projectIds: string[]): Promise<void> {
     const idSet = new Set(projectIds);
     const data = this.storage.getData();
-    data.projects = data.projects.filter((p) => !idSet.has(p.id));
-    data.tasks = data.tasks.filter((t) => !idSet.has(t.projectId));
-    data.milestones = data.milestones.filter((m) => !idSet.has(m.projectId));
-    data.changelog = data.changelog.filter((c) => !idSet.has(c.projectId));
-    data.snapshots = data.snapshots.filter((s) => !idSet.has(s.projectId));
-    data.notes = data.notes.filter((n) => !idSet.has(n.projectId));
-    await this.storage.saveData(data);
+    const newData: StorageData = {
+      ...data,
+      projects: data.projects.filter((p) => !idSet.has(p.id)),
+      tasks: data.tasks.filter((t) => !idSet.has(t.projectId)),
+      milestones: data.milestones.filter((m) => !idSet.has(m.projectId)),
+      changelog: data.changelog.filter((c) => !idSet.has(c.projectId)),
+      snapshots: data.snapshots.filter((s) => !idSet.has(s.projectId)),
+      notes: data.notes.filter((n) => !idSet.has(n.projectId)),
+    };
+    await this.storage.saveData(newData);
+    for (const id of projectIds) {
+      this.latestSnapshotCache.delete(id);
+    }
   }
 
   async restoreProject(
@@ -479,12 +539,11 @@ export class ProjectManager {
   ): Promise<void> {
     const projects = this.getProjects();
     if (!projects.some((p) => p.id === project.id)) {
-      projects.push(project);
-      await this.storage.saveProjects(projects);
+      await this.storage.saveProjects([...projects, project]);
     }
+    const existingTasks = this.getTasks();
     for (const task of tasks) {
-      const existing = this.getTasks().find((t) => t.id === task.id);
-      if (!existing) {
+      if (!existingTasks.some((t) => t.id === task.id)) {
         await this.storage.addTask(task);
       }
     }
@@ -520,30 +579,38 @@ export class ProjectManager {
     }
   }
 
-  private detectProjectType(rootPath: string): Project['type'] {
-    if (fs.existsSync(path.join(rootPath, '.git'))) return 'git';
-    if (fs.existsSync(path.join(rootPath, '.hg'))) return 'mercurial';
-    if (fs.existsSync(path.join(rootPath, '.svn'))) return 'svn';
-    if (fs.existsSync(path.join(rootPath, '.vscode'))) return 'vscode';
-    if (fs.existsSync(path.join(rootPath, 'package.json'))) return 'node';
-    if (fs.existsSync(path.join(rootPath, 'Cargo.toml'))) return 'rust';
-    if (fs.existsSync(path.join(rootPath, 'go.mod'))) return 'go';
+  private async detectProjectType(rootPath: string): Promise<Project['type']> {
+    const exists = async (p: string) => {
+      try {
+        await fs.promises.access(p);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    if (await exists(path.join(rootPath, '.git'))) return 'git';
+    if (await exists(path.join(rootPath, '.hg'))) return 'mercurial';
+    if (await exists(path.join(rootPath, '.svn'))) return 'svn';
+    if (await exists(path.join(rootPath, '.vscode'))) return 'vscode';
+    if (await exists(path.join(rootPath, 'package.json'))) return 'node';
+    if (await exists(path.join(rootPath, 'Cargo.toml'))) return 'rust';
+    if (await exists(path.join(rootPath, 'go.mod'))) return 'go';
     if (
-      fs.existsSync(path.join(rootPath, 'requirements.txt')) ||
-      fs.existsSync(path.join(rootPath, 'pyproject.toml')) ||
-      fs.existsSync(path.join(rootPath, 'setup.py'))
+      (await exists(path.join(rootPath, 'requirements.txt'))) ||
+      (await exists(path.join(rootPath, 'pyproject.toml'))) ||
+      (await exists(path.join(rootPath, 'setup.py')))
     )
       return 'python';
     if (
-      fs.existsSync(path.join(rootPath, 'pom.xml')) ||
-      fs.existsSync(path.join(rootPath, 'build.gradle')) ||
-      fs.existsSync(path.join(rootPath, 'build.gradle.kts'))
+      (await exists(path.join(rootPath, 'pom.xml'))) ||
+      (await exists(path.join(rootPath, 'build.gradle'))) ||
+      (await exists(path.join(rootPath, 'build.gradle.kts')))
     )
       return 'java';
     return 'any';
   }
 
-  private getSuggestedFolders(): string[] {
+  private async getSuggestedFolders(): Promise<string[]> {
     const home = os.homedir();
     const suggestions: string[] = [];
 
@@ -569,12 +636,17 @@ export class ProjectManager {
       'Repositories',
     ];
 
-    for (const folder of commonFolders) {
-      const fullPath = path.join(home, folder);
-      if (fs.existsSync(fullPath)) {
-        suggestions.push(fullPath);
-      }
-    }
+    await Promise.all(
+      commonFolders.map(async (folder) => {
+        const fullPath = path.join(home, folder);
+        try {
+          await fs.promises.access(fullPath);
+          suggestions.push(fullPath);
+        } catch {
+          /* ignore */
+        }
+      })
+    );
 
     return suggestions;
   }
@@ -586,45 +658,48 @@ export class ProjectManager {
   ): Promise<Project[]> {
     if (currentDepth >= maxDepth) return [];
 
-    if (fs.existsSync(path.join(dir, '.git'))) {
-      const name = path.basename(dir);
-      return [
-        {
-          id: `git-${nanoid()}`,
-          name,
-          path: dir,
-          tags: [],
-          enabled: true,
-          type: 'git',
-          lifecycle: inferLifecycle(Date.now()),
-        },
-      ];
+    try {
+      await fs.promises.access(path.join(dir, '.git'));
+    } catch {
+      // not a git repo, continue scanning subdirectories
+      try {
+        const entries = await fs.promises.readdir(dir, { withFileTypes: true });
+        const subDirs: string[] = [];
+        for (const entry of entries) {
+          if (
+            entry.isDirectory() &&
+            !entry.name.startsWith('.') &&
+            entry.name !== 'node_modules' &&
+            entry.name !== 'vendor' &&
+            entry.name !== 'dist' &&
+            entry.name !== 'build' &&
+            entry.name !== 'out' &&
+            entry.name !== '__pycache__'
+          ) {
+            subDirs.push(path.join(dir, entry.name));
+          }
+        }
+        const results = await mapAsyncWithLimit(subDirs, 8, (subDir) =>
+          this.findGitRepos(subDir, maxDepth, currentDepth + 1)
+        );
+        return results.flat();
+      } catch {
+        return [];
+      }
     }
 
-    try {
-      const entries = await fs.promises.readdir(dir, { withFileTypes: true });
-      const subDirs: string[] = [];
-      for (const entry of entries) {
-        if (
-          entry.isDirectory() &&
-          !entry.name.startsWith('.') &&
-          entry.name !== 'node_modules' &&
-          entry.name !== 'vendor' &&
-          entry.name !== 'dist' &&
-          entry.name !== 'build' &&
-          entry.name !== 'out' &&
-          entry.name !== '__pycache__'
-        ) {
-          subDirs.push(path.join(dir, entry.name));
-        }
-      }
-      const results = await Promise.all(
-        subDirs.map((subDir) => this.findGitRepos(subDir, maxDepth, currentDepth + 1))
-      );
-      return results.flat();
-    } catch {
-      return [];
-    }
+    const name = path.basename(dir);
+    return [
+      {
+        id: `git-${nanoid()}`,
+        name,
+        path: dir,
+        tags: [],
+        enabled: true,
+        type: 'git',
+        lifecycle: inferLifecycle(Date.now()),
+      },
+    ];
   }
 
   private async findVSCodeWorkspaces(
@@ -670,6 +745,15 @@ export class ProjectManager {
 
   async autoDetectProjects(): Promise<Project[]> {
     const settings = this.getSettings();
+    const config = vscode.workspace.getConfiguration('projectManagerPro');
+    const masterAutoDetect = config.get<boolean>('autoDetect', true);
+    const detectGit = masterAutoDetect && settings.autoDetectGit;
+    const detectVSCode = masterAutoDetect && settings.autoDetectVSCode;
+
+    if (!detectGit && !detectVSCode) {
+      return [];
+    }
+
     const detected: Project[] = [];
     const detectedPaths = new Set<string>();
 
@@ -678,7 +762,7 @@ export class ProjectManager {
     if (settings.gitBaseFolders.length > 0) {
       foldersToScan = settings.gitBaseFolders.map((f) => f.replace(/^~/, os.homedir()));
     } else {
-      foldersToScan = this.getSuggestedFolders();
+      foldersToScan = await this.getSuggestedFolders();
     }
 
     if (foldersToScan.length === 0) {
@@ -696,9 +780,10 @@ export class ProjectManager {
       }
     }
 
-    if (settings.autoDetectGit) {
+    if (detectGit) {
       for (const folder of foldersToScan) {
-        if (fs.existsSync(folder)) {
+        try {
+          await fs.promises.access(folder);
           const gitProjects = await this.findGitRepos(folder, settings.gitMaxDepth);
           for (const project of gitProjects) {
             if (!detectedPaths.has(project.path)) {
@@ -706,13 +791,16 @@ export class ProjectManager {
               detected.push(project);
             }
           }
+        } catch {
+          /* ignore missing folder */
         }
       }
     }
 
-    if (settings.autoDetectVSCode) {
+    if (detectVSCode) {
       for (const folder of foldersToScan) {
-        if (fs.existsSync(folder)) {
+        try {
+          await fs.promises.access(folder);
           const vscodeProjects = await this.findVSCodeWorkspaces(folder, 2);
           for (const project of vscodeProjects) {
             if (!detectedPaths.has(project.path)) {
@@ -720,6 +808,8 @@ export class ProjectManager {
               detected.push(project);
             }
           }
+        } catch {
+          /* ignore missing folder */
         }
       }
     }
@@ -996,8 +1086,11 @@ export class ProjectManager {
     for (const ide of idePaths) {
       for (const dir of ide.paths) {
         const projectsJsonPath = path.join(dir, 'projects.json');
-        if (fs.existsSync(projectsJsonPath)) {
+        try {
+          await fs.promises.access(projectsJsonPath);
           foundSources.push({ name: ide.name, path: projectsJsonPath });
+        } catch {
+          /* ignore */
         }
       }
     }
@@ -1159,7 +1252,7 @@ export class ProjectManager {
             projectType = remoteType;
             projectPath = fsPath;
           }
-        } else if (fs.existsSync(path.join(projectPath, '.git'))) {
+        } else if (await this.pathExists(path.join(projectPath, '.git'))) {
           projectType = 'git';
         }
 
@@ -1242,4 +1335,40 @@ export class ProjectManager {
     ];
     return colors[Math.floor(Math.random() * colors.length)];
   }
+
+  private async pathExists(p: string): Promise<boolean> {
+    try {
+      await fs.promises.access(p);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+/**
+ * Map an array through an async iterator while limiting the number of
+ * in-flight promises. Prevents runaway concurrency during deep directory scans.
+ */
+async function mapAsyncWithLimit<T, R>(
+  items: T[],
+  limit: number,
+  fn: (item: T) => Promise<R>
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let index = 0;
+
+  async function worker(): Promise<void> {
+    while (index < items.length) {
+      const currentIndex = index++;
+      results[currentIndex] = await fn(items[currentIndex]);
+    }
+  }
+
+  const workers: Promise<void>[] = [];
+  for (let i = 0; i < Math.min(limit, items.length); i++) {
+    workers.push(worker());
+  }
+  await Promise.all(workers);
+  return results;
 }

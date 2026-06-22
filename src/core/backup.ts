@@ -29,7 +29,11 @@ export class BackupManager {
   }
 
   private async backupFile(filePath: string, timestamp: string): Promise<string | null> {
-    if (!fs.existsSync(filePath)) return null;
+    try {
+      await fs.promises.access(filePath);
+    } catch {
+      return null;
+    }
 
     const dir = path.dirname(filePath);
     const ext = path.extname(filePath);
@@ -55,7 +59,7 @@ export class BackupManager {
 
       // Try to restore the matching metadata backup
       if (this.metadataPath) {
-        const metadataBackupPath = this.findMatchingBackup(backupPath, this.metadataPath);
+        const metadataBackupPath = await this.findMatchingBackup(backupPath, this.metadataPath);
         if (metadataBackupPath) {
           await this.restoreFile(this.metadataPath, metadataBackupPath);
         }
@@ -86,7 +90,10 @@ export class BackupManager {
    * Given a backup path for one file, find the backup with the same
    * timestamp for a different file (e.g. projects.json → metadata.json).
    */
-  private findMatchingBackup(sourceBackupPath: string, targetFilePath: string): string | null {
+  private async findMatchingBackup(
+    sourceBackupPath: string,
+    targetFilePath: string
+  ): Promise<string | null> {
     const dir = path.dirname(sourceBackupPath);
     const filename = path.basename(sourceBackupPath);
 
@@ -100,10 +107,12 @@ export class BackupManager {
     const expectedName = `${targetBase}.backup-${timestamp}${targetExt}.gz`;
     const expectedPath = path.join(dir, expectedName);
 
-    if (fs.existsSync(expectedPath)) {
+    try {
+      await fs.promises.access(expectedPath);
       return expectedPath;
+    } catch {
+      return null;
     }
-    return null;
   }
 
   async listBackups(): Promise<string[]> {
@@ -111,7 +120,11 @@ export class BackupManager {
     const ext = path.extname(this.dataPath);
     const base = path.basename(this.dataPath, ext);
 
-    if (!fs.existsSync(dir)) return [];
+    try {
+      await fs.promises.access(dir);
+    } catch {
+      return [];
+    }
 
     try {
       const files = await fs.promises.readdir(dir);

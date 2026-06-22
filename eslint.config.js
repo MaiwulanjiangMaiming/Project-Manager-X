@@ -15,6 +15,7 @@ const nodeGlobals = {
   require: 'readonly',
   module: 'readonly',
   exports: 'readonly',
+  NodeJS: 'readonly',
 };
 
 const browserGlobals = {

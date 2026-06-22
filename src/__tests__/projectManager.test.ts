@@ -329,7 +329,9 @@ describe('ProjectManager', () => {
 
       const result = await manager.saveCurrentProject();
 
-      expect(vscode.window.showInformationMessage).toHaveBeenCalledWith('Project already saved');
+      expect(vscode.window.showInformationMessage).toHaveBeenCalledWith(
+        'Selected workspace folder(s) already saved'
+      );
       expect(result).toBeUndefined();
     });
   });

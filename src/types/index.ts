@@ -258,7 +258,17 @@ export type WebviewMessage =
   // Task operations
   | {
       type: 'createTask';
-      data: { projectId: string; title: string; category?: string; priority?: string };
+      data: {
+        projectId: string;
+        title?: string;
+        description?: string;
+        category?: TaskCategory;
+        priority?: TaskPriority;
+        status?: TaskStatus;
+        dueDate?: number;
+        estimatedMinutes?: number;
+        tags?: string[];
+      };
       id?: string;
     }
   | { type: 'updateTask'; data: { task: Task }; id?: string }
@@ -316,14 +326,14 @@ export type WebviewMessage =
 export type MessageType = WebviewMessage['type'];
 
 export interface ExtensionToWebview {
-  type: 'stateUpdated' | 'rpc:response' | 'themeChange';
-  data?: any;
+  type: 'stateUpdated' | 'rpc:response' | 'themeChange' | 'projectPathStatusUpdated';
+  data?: unknown;
   id?: string;
 }
 
 export interface WebviewToExtension {
   type: MessageType;
-  data?: any;
+  data?: unknown;
   id?: string;
 }
 

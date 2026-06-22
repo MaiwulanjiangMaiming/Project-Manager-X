@@ -5,6 +5,7 @@ interface EmptyStateProps {
   searchQuery?: string;
   onAddDetectFolder: () => void;
   onImportFromProjectManager: () => void;
+  onClearSearch?: () => void;
 }
 
 const CONFIGS = {
@@ -49,6 +50,7 @@ function EmptyState({
   searchQuery,
   onAddDetectFolder,
   onImportFromProjectManager,
+  onClearSearch,
 }: EmptyStateProps) {
   const reason = hasProjects ? 'no-results' : 'no-projects';
   const config = CONFIGS[reason];
@@ -74,7 +76,7 @@ function EmptyState({
       )}
       {hasProjects && searchQuery && (
         <div className="empty-actions">
-          <button className="btn-secondary" onClick={() => {}}>
+          <button className="btn-secondary" onClick={() => onClearSearch?.()}>
             Clear Search
           </button>
         </div>

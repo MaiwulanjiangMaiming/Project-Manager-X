@@ -1,4 +1,5 @@
 import React, { Component, ReactNode } from 'react';
+import { rpc } from '../rpc/webviewRPC';
 
 interface Props {
   children: ReactNode;
@@ -19,6 +20,11 @@ export class ErrorBoundary extends Component<Props, State> {
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     console.error('ErrorBoundary caught:', error, errorInfo);
+    // Report to the extension so the user sees a native notification
+    // instead of a silent webview failure.
+    rpc.send('error:report', {
+      message: `${error.message}${errorInfo.componentStack ? ` | ${errorInfo.componentStack.slice(0, 500)}` : ''}`,
+    });
   }
 
   render() {

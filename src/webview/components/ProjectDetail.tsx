@@ -133,7 +133,7 @@ export default function ProjectDetail({
   );
 
   const tasksByStatus = useMemo(() => {
-    const grouped: Record<TaskStatus, Task[]> = {} as any;
+    const grouped = {} as Record<TaskStatus, Task[]>;
     for (const s of ALL_STATUSES) {
       grouped[s] = [];
     }

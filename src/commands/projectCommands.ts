@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
 import { Container } from '../core/container';
+import { Project } from '../types';
 import { formatLastOpened } from '../utils/dateUtils';
 
 export function registerProjectCommands(
@@ -27,11 +28,14 @@ export function registerProjectCommands(
       }
     ),
 
-    vscode.commands.registerCommand('projectManagerPro.updateProject', async (project?: any) => {
-      if (project) {
-        await container.projectManager.updateProject(project);
+    vscode.commands.registerCommand(
+      'projectManagerPro.updateProject',
+      async (project?: Project) => {
+        if (project) {
+          await container.projectManager.updateProject(project);
+        }
       }
-    }),
+    ),
 
     vscode.commands.registerCommand('projectManagerPro.quickSwitch', async () => {
       const projects = container.projectManager.getProjects();
@@ -151,18 +155,37 @@ export function registerProjectCommands(
           break;
         }
         case 'csv': {
+          const escapeCsv = (value: string): string => {
+            // Escape double quotes by doubling them, and wrap the field in quotes
+            // if it contains a quote, comma, or newline.
+            const escaped = value.replace(/"/g, '""');
+            if (escaped.includes(',') || escaped.includes('"') || escaped.includes('\n')) {
+              return `"${escaped}"`;
+            }
+            return escaped;
+          };
+
           const header = 'Project Name,Path,Type,Tags,Task Title,Task Status,Task Priority';
           const rows: string[] = [header];
           for (const project of projects) {
             const projectTasks = tasks.filter((t) => t.projectId === project.id);
+            const baseColumns = [
+              escapeCsv(project.name),
+              escapeCsv(project.path),
+              escapeCsv(project.type),
+              escapeCsv(project.tags.join('; ')),
+            ];
             if (projectTasks.length === 0) {
-              rows.push(
-                `"${project.name}","${project.path}","${project.type}","${project.tags.join('; ')}","","",""`
-              );
+              rows.push([...baseColumns, '', '', ''].join(','));
             } else {
               for (const task of projectTasks) {
                 rows.push(
-                  `"${project.name}","${project.path}","${project.type}","${project.tags.join('; ')}","${task.title}","${task.status}","${task.priority}"`
+                  [
+                    ...baseColumns,
+                    escapeCsv(task.title),
+                    escapeCsv(task.status),
+                    escapeCsv(task.priority),
+                  ].join(',')
                 );
               }
             }
@@ -206,8 +229,7 @@ export function registerProjectCommands(
       });
 
       if (uri) {
-        const fs = await import('fs');
-        fs.writeFileSync(uri.fsPath, content, 'utf-8');
+        await fs.promises.writeFile(uri.fsPath, content, 'utf-8');
         vscode.window.showInformationMessage(`Projects exported to ${uri.fsPath}`);
       }
     }),

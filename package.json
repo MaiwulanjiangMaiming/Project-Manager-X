@@ -2,7 +2,7 @@
   "name": "project-manager-x",
   "displayName": "Project Manager X Pro",
   "description": "Modern project manager with drag-and-drop, tags, and beautiful UI",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "publisher": "MaiwulanjiangMaiming",
   "author": {
     "name": "Maiwulanjiang Maiming",
@@ -19,7 +19,7 @@
   },
   "icon": "resources/icon.png",
   "engines": {
-    "vscode": "^1.78.0"
+    "vscode": "^1.125.0"
   },
   "categories": [
     "Other"
@@ -96,13 +96,33 @@
       },
       {
         "command": "projectManagerPro.exportProjects",
-        "title": "Export Projects to Markdown",
+        "title": "Export Projects",
         "icon": "$(export)"
       },
       {
         "command": "projectManagerPro.restoreBackup",
         "title": "Restore from Backup",
         "icon": "$(history)"
+      },
+      {
+        "command": "projectManagerPro.createTask",
+        "title": "Create Task"
+      },
+      {
+        "command": "projectManagerPro.updateTask",
+        "title": "Update Task"
+      },
+      {
+        "command": "projectManagerPro.deleteTask",
+        "title": "Delete Task"
+      },
+      {
+        "command": "projectManagerPro.batchDeleteTasks",
+        "title": "Batch Delete Tasks"
+      },
+      {
+        "command": "projectManagerPro.batchUpdateTaskStatus",
+        "title": "Batch Update Task Status"
       }
     ],
     "menus": {
@@ -133,6 +153,26 @@
         },
         {
           "command": "projectManagerPro.restoreBackup"
+        },
+        {
+          "command": "projectManagerPro.createTask",
+          "when": "false"
+        },
+        {
+          "command": "projectManagerPro.updateTask",
+          "when": "false"
+        },
+        {
+          "command": "projectManagerPro.deleteTask",
+          "when": "false"
+        },
+        {
+          "command": "projectManagerPro.batchDeleteTasks",
+          "when": "false"
+        },
+        {
+          "command": "projectManagerPro.batchUpdateTaskStatus",
+          "when": "false"
         }
       ]
     },
@@ -212,29 +252,29 @@
     "@eslint/js": "^10.0.1",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
-    "@types/node": "^25.8.0",
-    "@types/react": "^18.2.0",
-    "@types/react-dom": "^18.2.0",
-    "@types/vscode": "^1.78.0",
-    "@typescript-eslint/eslint-plugin": "^8.59.4",
-    "@typescript-eslint/parser": "^8.59.4",
+    "@types/node": "^25.9.3",
+    "@types/react": "^18.3.31",
+    "@types/react-dom": "^18.3.7",
+    "@types/vscode": "^1.125.0",
+    "@typescript-eslint/eslint-plugin": "^8.61.1",
+    "@typescript-eslint/parser": "^8.61.1",
     "@vscode/test-cli": "^0.0.12",
-    "esbuild": "^0.20.0",
-    "eslint": "^10.4.0",
+    "esbuild": "^0.28.1",
+    "eslint": "^10.5.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "husky": "^9.1.7",
     "jsdom": "^29.1.1",
-    "lint-staged": "^17.0.5",
-    "prettier": "^3.8.3",
-    "typescript": "^5.3.0",
-    "vitest": "^4.1.6"
+    "lint-staged": "^17.0.7",
+    "prettier": "^3.8.4",
+    "typescript": "^5.9.0",
+    "vitest": "^4.1.9"
   },
   "dependencies": {
     "nanoid": "^5.0.0",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0",
-    "zod": "^3.23.0",
-    "zustand": "^5.0.13"
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "zod": "^3.25.76",
+    "zustand": "^5.0.14"
   },
   "lint-staged": {
     "*.{ts,tsx}": [

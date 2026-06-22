@@ -13,8 +13,8 @@ class ErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: Error, _info: React.ErrorInfo) {
-    const vscode = (window as any).acquireVsCodeApi?.();
-    vscode?.postMessage({
+    const vscode = acquireVsCodeApi();
+    vscode.postMessage({
       type: 'error:report',
       data: { message: error.message, stack: error.stack },
     });

@@ -6,10 +6,18 @@
 
 import * as vscode from 'vscode';
 import * as fs from 'fs';
+import * as crypto from 'crypto';
 import { Container } from './core/container';
 import { getMessageHandler } from './core/messageHandlers';
 import { registerAllCommands } from './commands';
-import { WebviewMessage, ExtensionToWebview, Project, Task, ContextSnapshot } from './types';
+import {
+  WebviewMessage,
+  ExtensionToWebview,
+  Project,
+  Task,
+  ContextSnapshot,
+  StorageData,
+} from './types';
 import { RpcError } from './webview/rpc/RpcError';
 import { initI18n, getLocale, getTranslations } from './core/i18n';
 
@@ -93,8 +101,10 @@ export async function activate(context: vscode.ExtensionContext) {
   projectsWatcher.onDidChange(onProjectsFileChange);
   projectsWatcher.onDidCreate(onProjectsFileChange);
   projectsWatcher.onDidDelete(() => {
-    setTimeout(() => {
-      if (!fs.existsSync(projectsFilePath)) {
+    setTimeout(async () => {
+      try {
+        await fs.promises.access(projectsFilePath);
+      } catch {
         container.projectManager.invalidateCache();
         provider.refresh();
       }
@@ -111,8 +121,10 @@ export async function activate(context: vscode.ExtensionContext) {
   metadataWatcher.onDidChange(onMetadataFileChange);
   metadataWatcher.onDidCreate(onMetadataFileChange);
   metadataWatcher.onDidDelete(() => {
-    setTimeout(() => {
-      if (!fs.existsSync(metadataFilePath)) {
+    setTimeout(async () => {
+      try {
+        await fs.promises.access(metadataFilePath);
+      } catch {
         container.projectManager.invalidateCache();
         provider.refresh();
       }
@@ -129,29 +141,21 @@ export async function activate(context: vscode.ExtensionContext) {
     let metadataChanged = false;
 
     try {
-      if (fs.existsSync(projectsFilePath)) {
-        const content = fs.readFileSync(projectsFilePath, 'utf-8');
-        if (!container.fileWatcher.isSameAsLastWrite('projects', content)) {
-          projectsChanged = true;
-        }
-      } else {
-        projectsChanged = true; // file deleted
+      const content = await fs.promises.readFile(projectsFilePath, 'utf-8');
+      if (!container.fileWatcher.isSameAsLastWrite('projects', content)) {
+        projectsChanged = true;
       }
     } catch {
-      projectsChanged = true; // assume changed if we can't read
+      projectsChanged = true; // file deleted or unreadable
     }
 
     try {
-      if (fs.existsSync(metadataFilePath)) {
-        const content = fs.readFileSync(metadataFilePath, 'utf-8');
-        if (!container.fileWatcher.isSameAsLastWrite('metadata', content)) {
-          metadataChanged = true;
-        }
-      } else {
-        metadataChanged = true; // file deleted or not yet created
+      const content = await fs.promises.readFile(metadataFilePath, 'utf-8');
+      if (!container.fileWatcher.isSameAsLastWrite('metadata', content)) {
+        metadataChanged = true;
       }
     } catch {
-      metadataChanged = true;
+      metadataChanged = true; // file deleted or not yet created
     }
 
     // Reload only the changed file(s)
@@ -184,6 +188,10 @@ export async function activate(context: vscode.ExtensionContext) {
   container.reminderSystem.startPolling(() => container.projectManager.getStorageData().tasks);
 
   vscode.commands.executeCommand('projectManagerPro.autoMatchWorkspace');
+
+  // Background auto-detect: if enabled, scan configured folders and offer
+  // to add any newly discovered projects without blocking activation.
+  runAutoDetectIfEnabled(container, provider);
 }
 
 class ProjectManagerWebviewProvider implements vscode.WebviewViewProvider {
@@ -301,20 +309,41 @@ class ProjectManagerWebviewProvider implements vscode.WebviewViewProvider {
   refresh(): void {
     const data = this.container.projectManager.getStorageData();
 
-    // Check path existence for local projects
-    const projectsWithPathCheck = data.projects.map((p: any) => ({
-      ...p,
-      pathExists: p.remote ? true : fs.existsSync(p.path),
-    }));
-
     const workspaceFolders = vscode.workspace.workspaceFolders;
     const currentWorkspacePath =
       workspaceFolders && workspaceFolders.length > 0 ? workspaceFolders[0].uri.fsPath : null;
 
+    // Do not block the extension host checking every project path synchronously.
+    // Remote projects are always assumed reachable; local projects get an async
+    // batched check that pushes a targeted update back to the webview.
+    const projectsInitial = data.projects.map((p) => ({
+      ...p,
+      pathExists: p.remote ? true : undefined,
+    }));
+
+    this.enqueueStateUpdate(data, projectsInitial, currentWorkspacePath);
+    this.checkProjectPathsAsync(data.projects);
+
+    if (currentWorkspacePath) {
+      const matched = data.projects.find((p: Project) => p.path === currentWorkspacePath);
+      if (matched) {
+        const openTasks = data.tasks.filter(
+          (t: Task) => t.projectId === matched.id && t.status !== 'done' && t.status !== 'cancelled'
+        ).length;
+        this.container.statusBar.update(matched, openTasks);
+      }
+    }
+  }
+
+  private enqueueStateUpdate(
+    data: StorageData,
+    projects: Project[],
+    currentWorkspacePath: string | null
+  ): void {
     messageQueue.enqueue({
       type: 'stateUpdated',
       data: {
-        projects: projectsWithPathCheck,
+        projects,
         tasks: data.tasks,
         milestones: data.milestones,
         changelog: data.changelog,
@@ -328,33 +357,57 @@ class ProjectManagerWebviewProvider implements vscode.WebviewViewProvider {
         i18n: getTranslations(),
       },
     });
+  }
 
-    if (currentWorkspacePath) {
-      const matched = data.projects.find((p: Project) => p.path === currentWorkspacePath);
-      if (matched) {
-        const openTasks = data.tasks.filter(
-          (t: Task) => t.projectId === matched.id && t.status !== 'done' && t.status !== 'cancelled'
-        ).length;
-        this.container.statusBar.update(matched, openTasks);
-      }
+  private async checkProjectPathsAsync(projects: Project[]): Promise<void> {
+    const localProjects = projects.filter((p) => !p.remote);
+    if (localProjects.length === 0) return;
+
+    // Batch checks in chunks to avoid spawning too many fs operations at once.
+    const BATCH_SIZE = 50;
+    const results: { projectId: string; pathExists: boolean }[] = [];
+
+    for (let i = 0; i < localProjects.length; i += BATCH_SIZE) {
+      const batch = localProjects.slice(i, i + BATCH_SIZE);
+      const batchResults = await Promise.all(
+        batch.map(async (p) => {
+          try {
+            await fs.promises.access(p.path);
+            return { projectId: p.id, pathExists: true };
+          } catch {
+            return { projectId: p.id, pathExists: false };
+          }
+        })
+      );
+      results.push(...batchResults);
     }
+
+    messageQueue.enqueue({
+      type: 'projectPathStatusUpdated',
+      data: results,
+    });
   }
 
   private getHtml(webview: vscode.Webview): string {
     const webviewJs = webview.asWebviewUri(
       vscode.Uri.joinPath(this.extensionUri, 'dist', 'webview.js')
     );
+    const webviewCss = webview.asWebviewUri(
+      vscode.Uri.joinPath(this.extensionUri, 'dist', 'webview.css')
+    );
 
-    const nonce = getNonce();
+    const scriptNonce = getNonce();
+    const styleNonce = getNonce();
 
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline' /* required: CSS injected via JS at build time */; img-src https: data:; connect-src https:; font-src https:;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${scriptNonce}'; style-src 'nonce-${styleNonce}'; img-src https: data:; connect-src https:; font-src https:;">
   <title>Project Manager X</title>
-  <style>
+  <link nonce="${styleNonce}" rel="stylesheet" href="${webviewCss}">
+  <style nonce="${styleNonce}">
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
       font-family: var(--vscode-font-family);
@@ -369,19 +422,68 @@ class ProjectManagerWebviewProvider implements vscode.WebviewViewProvider {
 </head>
 <body>
   <div id="root"></div>
-  <script nonce="${nonce}" src="${webviewJs}"></script>
+  <script nonce="${scriptNonce}" src="${webviewJs}"></script>
 </body>
 </html>`;
   }
 }
 
 function getNonce(): string {
-  let text = '';
-  const possible = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  for (let i = 0; i < 32; i++) {
-    text += possible.charAt(Math.floor(Math.random() * possible.length));
+  return crypto.randomBytes(16).toString('base64');
+}
+
+async function runAutoDetectIfEnabled(
+  container: Container,
+  provider: ProjectManagerWebviewProvider
+): Promise<void> {
+  const config = vscode.workspace.getConfiguration('projectManagerPro');
+  if (!config.get<boolean>('autoDetect', true)) {
+    return;
   }
-  return text;
+
+  try {
+    const detected = await container.projectManager.autoDetectProjects();
+    if (detected.length === 0) return;
+
+    const existing = container.projectManager.getProjects();
+    const existingPaths = new Set(existing.map((p) => p.path));
+    const newProjects = detected.filter((p) => !existingPaths.has(p.path));
+    if (newProjects.length === 0) return;
+
+    const add = await vscode.window.showInformationMessage(
+      `Project Manager X found ${newProjects.length} new project${newProjects.length !== 1 ? 's' : ''}. Add them?`,
+      'Add All',
+      'Review',
+      'Ignore'
+    );
+
+    if (add === 'Ignore' || !add) return;
+
+    let projectsToAdd = newProjects;
+    if (add === 'Review') {
+      const items = newProjects.map((p) => ({
+        label: `$(repo) ${p.name}`,
+        description: p.path,
+        picked: true,
+        project: p,
+      }));
+      const selected = await vscode.window.showQuickPick(items, {
+        canPickMany: true,
+        placeHolder: `Select projects to add (${newProjects.length} found)`,
+      });
+      if (!selected || selected.length === 0) return;
+      projectsToAdd = selected.map((s) => s.project);
+    }
+
+    const allProjects = [...existing, ...projectsToAdd];
+    await container.projectManager.getStorage().saveProjects(allProjects);
+    provider.refresh();
+    vscode.window.showInformationMessage(
+      `Added ${projectsToAdd.length} project${projectsToAdd.length !== 1 ? 's' : ''}`
+    );
+  } catch {
+    // Auto-detect is best-effort; don't block activation on failure.
+  }
 }
 
 export function deactivate() {

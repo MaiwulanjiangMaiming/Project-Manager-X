@@ -4,6 +4,7 @@ import { BackupManager } from '../core/backup';
 
 vi.mock('fs', () => {
   const existsSync = vi.fn();
+  const access = vi.fn();
   const readFile = vi.fn().mockResolvedValue('');
   const writeFile = vi.fn().mockResolvedValue(undefined);
   const readdir = vi.fn().mockResolvedValue([]);
@@ -12,13 +13,14 @@ vi.mock('fs', () => {
   return {
     existsSync,
     promises: {
+      access,
       readFile,
       writeFile,
       readdir,
       unlink,
       copyFile,
     },
-    default: { existsSync, promises: { readFile, writeFile, readdir, unlink, copyFile } },
+    default: { existsSync, promises: { access, readFile, writeFile, readdir, unlink, copyFile } },
   };
 });
 
@@ -48,7 +50,7 @@ describe('BackupManager', () => {
     const originalData = '{"projects":[]}';
     const compressedData = Buffer.from('compressed');
 
-    (fs.existsSync as any).mockReturnValue(true);
+    (fs.promises.access as any).mockResolvedValue(undefined);
     (fs.promises.readFile as any).mockResolvedValue(originalData);
     (fs.promises.writeFile as any).mockResolvedValue(undefined);
     (fs.promises.readdir as any).mockResolvedValue([]);
@@ -63,7 +65,7 @@ describe('BackupManager', () => {
 
   it('should return null when backing up non-existent file', async () => {
     const manager = new BackupManager(dataPath);
-    (fs.existsSync as any).mockReturnValue(false);
+    (fs.promises.access as any).mockRejectedValue(new Error('not found'));
 
     const result = await manager.backup();
 
@@ -79,7 +81,7 @@ describe('BackupManager', () => {
       'projects.backup-2024-01-03T00-00-00-000Z.json.gz',
     ];
 
-    (fs.existsSync as any).mockReturnValue(true);
+    (fs.promises.access as any).mockResolvedValue(undefined);
     (fs.promises.readdir as any).mockResolvedValue(files);
 
     const backups = await manager.listBackups();
@@ -98,7 +100,7 @@ describe('BackupManager', () => {
       currentFiles.push(`projects.backup-2024-01-${day}T00-00-00-000Z.json.gz`);
     }
 
-    (fs.existsSync as any).mockReturnValue(true);
+    (fs.promises.access as any).mockResolvedValue(undefined);
     (fs.promises.readFile as any).mockResolvedValue('{}');
     (fs.promises.writeFile as any).mockImplementation(async (filePath: string) => {
       const fileName = filePath.split('/').pop() || filePath;
@@ -152,7 +154,7 @@ describe('BackupManager', () => {
     const manager = new BackupManager(dataPath);
     let currentFiles: string[] = [];
 
-    (fs.existsSync as any).mockReturnValue(true);
+    (fs.promises.access as any).mockResolvedValue(undefined);
     (fs.promises.readFile as any).mockResolvedValue('{}');
     (fs.promises.writeFile as any).mockResolvedValue(undefined);
     (fs.promises.unlink as any).mockImplementation(async (filePath: string) => {

@@ -76,6 +76,19 @@ const ProjectSchema = z.object({
 
 const ProjectsFileSchema = z.array(ProjectSchema);
 
+const MetadataSchema = z
+  .object({
+    tasks: z.array(z.any()).optional(),
+    milestones: z.array(z.any()).optional(),
+    changelog: z.array(z.any()).optional(),
+    snapshots: z.array(z.any()).optional(),
+    notes: z.array(z.any()).optional(),
+    tags: z.array(z.any()).optional(),
+    settings: z.record(z.any()).optional(),
+    dataVersion: z.number().optional(),
+  })
+  .passthrough();
+
 export class Storage {
   private cache: StorageData | null = null;
   private projectsFilePath: string;
@@ -181,7 +194,16 @@ export class Storage {
     }
     try {
       const content = await fs.promises.readFile(this.metadataFilePath, 'utf-8');
-      return JSON.parse(content) as StoredMetadata;
+      const parsed = JSON.parse(content);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new Error('Metadata root is not an object');
+      }
+      const result = MetadataSchema.safeParse(parsed);
+      if (!result.success) {
+        vscode.window.showErrorMessage(t('project.metadataValidationFailed'));
+        throw new Error('Metadata schema validation failed');
+      }
+      return result.data as StoredMetadata;
     } catch {
       return this.cache
         ? {
@@ -205,7 +227,12 @@ export class Storage {
    * avoid re-migrating on the next activation.
    */
   private async migrateGlobalStateToFile(): Promise<void> {
-    if (fs.existsSync(this.metadataFilePath)) return;
+    try {
+      await fs.promises.access(this.metadataFilePath);
+      return; // file already exists
+    } catch {
+      // file doesn't exist, proceed with migration
+    }
 
     const legacy = this.context.globalState.get<StoredMetadata>(STORAGE_KEY);
     if (!legacy || Object.keys(legacy).length === 0) return;
@@ -227,9 +254,7 @@ export class Storage {
 
     try {
       const dir = path.dirname(this.metadataFilePath);
-      if (!fs.existsSync(dir)) {
-        fs.mkdirSync(dir, { recursive: true });
-      }
+      await fs.promises.mkdir(dir, { recursive: true });
       const content = JSON.stringify(
         {
           tasks: legacy.tasks || [],
@@ -295,7 +320,7 @@ export class Storage {
           health: item.health,
         }));
         if (this.cache) {
-          this.cache.projects = projects;
+          this.cache = { ...this.cache, projects };
         } else {
           this.cache = {
             projects,
@@ -334,13 +359,16 @@ export class Storage {
         await fs.promises.access(this.metadataFilePath);
       } catch {
         if (this.cache) {
-          this.cache.tasks = [];
-          this.cache.milestones = [];
-          this.cache.changelog = [];
-          this.cache.snapshots = [];
-          this.cache.notes = [];
-          this.cache.tags = [...DEFAULT_TAGS];
-          this.cache.settings = { ...DEFAULT_SETTINGS };
+          this.cache = {
+            ...this.cache,
+            tasks: [],
+            milestones: [],
+            changelog: [],
+            snapshots: [],
+            notes: [],
+            tags: [...DEFAULT_TAGS],
+            settings: { ...DEFAULT_SETTINGS },
+          };
         }
         return;
       }
@@ -348,13 +376,16 @@ export class Storage {
         const content = await fs.promises.readFile(this.metadataFilePath, 'utf-8');
         const raw = JSON.parse(content) as StoredMetadata;
         if (this.cache) {
-          this.cache.tasks = raw.tasks || [];
-          this.cache.milestones = raw.milestones || [];
-          this.cache.changelog = raw.changelog || [];
-          this.cache.snapshots = raw.snapshots || [];
-          this.cache.notes = raw.notes || [];
-          this.cache.tags = raw.tags || [...DEFAULT_TAGS];
-          this.cache.settings = { ...DEFAULT_SETTINGS, ...(raw.settings || {}) };
+          this.cache = {
+            ...this.cache,
+            tasks: raw.tasks || [],
+            milestones: raw.milestones || [],
+            changelog: raw.changelog || [],
+            snapshots: raw.snapshots || [],
+            notes: raw.notes || [],
+            tags: raw.tags || [...DEFAULT_TAGS],
+            settings: { ...DEFAULT_SETTINGS, ...(raw.settings || {}) },
+          };
         } else {
           this.cache = {
             projects: [],
@@ -395,14 +426,11 @@ export class Storage {
       await fs.promises.writeFile(tmpPath, content, 'utf-8');
       try {
         await fs.promises.rename(tmpPath, targetPath);
-      } catch (renameErr: any) {
+      } catch (renameErr) {
         // On Windows, rename fails if target exists (EPERM / EEXIST).
         // Fall back to copyFile + unlink which works cross-platform.
-        if (
-          renameErr?.code === 'EPERM' ||
-          renameErr?.code === 'EEXIST' ||
-          renameErr?.code === 'EACCES'
-        ) {
+        const err = renameErr as NodeJS.ErrnoException;
+        if (err.code === 'EPERM' || err.code === 'EEXIST' || err.code === 'EACCES') {
           await fs.promises.copyFile(tmpPath, targetPath);
           try {
             await fs.promises.unlink(tmpPath);
@@ -609,7 +637,7 @@ export class Storage {
   // ─── Save operations ────────────────────────────────────────────
 
   private async saveMetadata(data: StorageData): Promise<void> {
-    this.cache = data;
+    this.cache = { ...data };
     await this.saveMetadataToFile({
       tasks: data.tasks,
       milestones: data.milestones,
@@ -627,7 +655,7 @@ export class Storage {
       await this.backupManager.backup();
     }
     await this.saveProjectsToFile(data.projects);
-    await this.saveMetadata(data);
+    await this.saveMetadata({ ...data });
   }
 
   getProjects(): Project[] {
@@ -637,7 +665,7 @@ export class Storage {
   async saveProjects(projects: Project[]): Promise<void> {
     await this.saveProjectsToFile(projects);
     if (this.cache) {
-      this.cache.projects = projects;
+      this.cache = { ...this.cache, projects };
     }
   }
 
@@ -646,9 +674,7 @@ export class Storage {
   }
 
   async saveTasks(tasks: Task[]): Promise<void> {
-    const data = this.getData();
-    data.tasks = tasks;
-    await this.saveMetadata(data);
+    await this.saveMetadata({ ...this.getData(), tasks });
   }
 
   getMilestones(): Milestone[] {
@@ -656,9 +682,7 @@ export class Storage {
   }
 
   async saveMilestones(milestones: Milestone[]): Promise<void> {
-    const data = this.getData();
-    data.milestones = milestones;
-    await this.saveMetadata(data);
+    await this.saveMetadata({ ...this.getData(), milestones });
   }
 
   getChangelog(): ChangelogEntry[] {
@@ -666,9 +690,7 @@ export class Storage {
   }
 
   async saveChangelog(changelog: ChangelogEntry[]): Promise<void> {
-    const data = this.getData();
-    data.changelog = changelog;
-    await this.saveMetadata(data);
+    await this.saveMetadata({ ...this.getData(), changelog });
   }
 
   getSnapshots(): ContextSnapshot[] {
@@ -676,9 +698,7 @@ export class Storage {
   }
 
   async saveSnapshots(snapshots: ContextSnapshot[]): Promise<void> {
-    const data = this.getData();
-    data.snapshots = snapshots;
-    await this.saveMetadata(data);
+    await this.saveMetadata({ ...this.getData(), snapshots });
   }
 
   getNotes(): Note[] {
@@ -686,9 +706,7 @@ export class Storage {
   }
 
   async saveNotes(notes: Note[]): Promise<void> {
-    const data = this.getData();
-    data.notes = notes;
-    await this.saveMetadata(data);
+    await this.saveMetadata({ ...this.getData(), notes });
   }
 
   getTags(): Tag[] {
@@ -696,9 +714,7 @@ export class Storage {
   }
 
   async saveTags(tags: Tag[]): Promise<void> {
-    const data = this.getData();
-    data.tags = tags;
-    await this.saveMetadata(data);
+    await this.saveMetadata({ ...this.getData(), tags });
   }
 
   getSettings(): Settings {
@@ -706,48 +722,41 @@ export class Storage {
   }
 
   async saveSettings(settings: Settings): Promise<void> {
-    const data = this.getData();
-    data.settings = settings;
-    await this.saveMetadata(data);
+    await this.saveMetadata({ ...this.getData(), settings });
   }
 
   async addProject(project: Project): Promise<void> {
-    const projects = this.getProjects();
-    projects.push(project);
+    const projects = [...this.getProjects(), project];
     await this.saveProjects(projects);
   }
 
   async updateProject(project: Project): Promise<void> {
-    const projects = this.getProjects();
-    const index = projects.findIndex((p) => p.id === project.id);
-    if (index !== -1) {
-      projects[index] = project;
+    const projects = this.getProjects().map((p) => (p.id === project.id ? project : p));
+    if (projects.some((p) => p.id === project.id)) {
       await this.saveProjects(projects);
     }
   }
 
   async deleteProject(id: string): Promise<void> {
     const data = this.getData();
-    data.projects = data.projects.filter((p) => p.id !== id);
-    data.tasks = data.tasks.filter((t) => t.projectId !== id);
-    data.milestones = data.milestones.filter((m) => m.projectId !== id);
-    data.changelog = data.changelog.filter((c) => c.projectId !== id);
-    data.snapshots = data.snapshots.filter((s) => s.projectId !== id);
-    data.notes = data.notes.filter((n) => n.projectId !== id);
-    await this.saveData(data);
+    await this.saveData({
+      ...data,
+      projects: data.projects.filter((p) => p.id !== id),
+      tasks: data.tasks.filter((t) => t.projectId !== id),
+      milestones: data.milestones.filter((m) => m.projectId !== id),
+      changelog: data.changelog.filter((c) => c.projectId !== id),
+      snapshots: data.snapshots.filter((s) => s.projectId !== id),
+      notes: data.notes.filter((n) => n.projectId !== id),
+    });
   }
 
   async addTask(task: Task): Promise<void> {
-    const tasks = this.getTasks();
-    tasks.push(task);
-    await this.saveTasks(tasks);
+    await this.saveTasks([...this.getTasks(), task]);
   }
 
   async updateTask(task: Task): Promise<void> {
-    const tasks = this.getTasks();
-    const index = tasks.findIndex((t) => t.id === task.id);
-    if (index !== -1) {
-      tasks[index] = task;
+    const tasks = this.getTasks().map((t) => (t.id === task.id ? task : t));
+    if (tasks.some((t) => t.id === task.id)) {
       await this.saveTasks(tasks);
     }
   }
@@ -758,16 +767,12 @@ export class Storage {
   }
 
   async addMilestone(milestone: Milestone): Promise<void> {
-    const milestones = this.getMilestones();
-    milestones.push(milestone);
-    await this.saveMilestones(milestones);
+    await this.saveMilestones([...this.getMilestones(), milestone]);
   }
 
   async updateMilestone(milestone: Milestone): Promise<void> {
-    const milestones = this.getMilestones();
-    const index = milestones.findIndex((m) => m.id === milestone.id);
-    if (index !== -1) {
-      milestones[index] = milestone;
+    const milestones = this.getMilestones().map((m) => (m.id === milestone.id ? milestone : m));
+    if (milestones.some((m) => m.id === milestone.id)) {
       await this.saveMilestones(milestones);
     }
   }
@@ -778,16 +783,12 @@ export class Storage {
   }
 
   async addChangelogEntry(entry: ChangelogEntry): Promise<void> {
-    const changelog = this.getChangelog();
-    changelog.push(entry);
-    await this.saveChangelog(changelog);
+    await this.saveChangelog([...this.getChangelog(), entry]);
   }
 
   async updateChangelogEntry(entry: ChangelogEntry): Promise<void> {
-    const changelog = this.getChangelog();
-    const index = changelog.findIndex((c) => c.id === entry.id);
-    if (index !== -1) {
-      changelog[index] = entry;
+    const changelog = this.getChangelog().map((c) => (c.id === entry.id ? entry : c));
+    if (changelog.some((c) => c.id === entry.id)) {
       await this.saveChangelog(changelog);
     }
   }
@@ -798,22 +799,16 @@ export class Storage {
   }
 
   async addSnapshot(snapshot: ContextSnapshot): Promise<void> {
-    const snapshots = this.getSnapshots();
-    snapshots.push(snapshot);
-    await this.saveSnapshots(snapshots);
+    await this.saveSnapshots([...this.getSnapshots(), snapshot]);
   }
 
   async addNote(note: Note): Promise<void> {
-    const notes = this.getNotes();
-    notes.push(note);
-    await this.saveNotes(notes);
+    await this.saveNotes([...this.getNotes(), note]);
   }
 
   async updateNote(note: Note): Promise<void> {
-    const notes = this.getNotes();
-    const index = notes.findIndex((n) => n.id === note.id);
-    if (index !== -1) {
-      notes[index] = note;
+    const notes = this.getNotes().map((n) => (n.id === note.id ? note : n));
+    if (notes.some((n) => n.id === note.id)) {
       await this.saveNotes(notes);
     }
   }
@@ -824,16 +819,12 @@ export class Storage {
   }
 
   async addTag(tag: Tag): Promise<void> {
-    const tags = this.getTags();
-    tags.push(tag);
-    await this.saveTags(tags);
+    await this.saveTags([...this.getTags(), tag]);
   }
 
   async updateTag(tag: Tag): Promise<void> {
-    const tags = this.getTags();
-    const index = tags.findIndex((t) => t.id === tag.id);
-    if (index !== -1) {
-      tags[index] = tag;
+    const tags = this.getTags().map((t) => (t.id === tag.id ? tag : t));
+    if (tags.some((t) => t.id === tag.id)) {
       await this.saveTags(tags);
     }
   }
@@ -862,8 +853,11 @@ function expandHomePath(p: string): string {
 
 function validatePathSafety(resolvedPath: string): boolean {
   const home = os.homedir();
-  // Ensure the resolved path is under the user's home directory
-  if (!resolvedPath.startsWith(home)) {
+  // Normalize both paths and ensure the resolved path is strictly under home.
+  // Using path.relative catches both absolute escapes (~/../../etc) and
+  // sibling-directory prefix collisions (e.g. /home/user vs /home/user2).
+  const rel = path.relative(home, resolvedPath);
+  if (rel === '' || rel.startsWith('..')) {
     return false;
   }
   return true;
@@ -872,8 +866,13 @@ function validatePathSafety(resolvedPath: string): boolean {
 function getAppDataDir(): string {
   const home = os.homedir();
   const dir = path.join(home, '.project-manager-pro');
-  if (!fs.existsSync(dir)) {
-    fs.mkdirSync(dir, { recursive: true });
+  try {
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+  } catch {
+    // Non-fatal: if we can't create the directory now, file writes will
+    // fail later and surface the error to the user at that point.
   }
   return dir;
 }

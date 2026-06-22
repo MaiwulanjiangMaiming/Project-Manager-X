@@ -1,4 +1,10 @@
+/* global crypto */
+
 import { RpcError } from './RpcError';
+import { WebviewMessage } from '../../types';
+
+type WebviewMessagePayload<T extends WebviewMessage['type']> =
+  Extract<WebviewMessage, { type: T }> extends { data: infer D } ? D : never;
 
 interface PendingRequest<T = unknown> {
   resolve: (value: T) => void;
@@ -13,17 +19,17 @@ class WebviewRPC {
     this.vscode = vscodeApi;
   }
 
-  send(type: string, data?: Record<string, unknown>): void {
+  send<T extends WebviewMessage['type']>(type: T, data?: WebviewMessagePayload<T>): void {
     this.vscode.postMessage({ type, data });
   }
 
-  async call<T = unknown>(
-    type: string,
-    data?: Record<string, unknown>,
+  async call<T extends WebviewMessage['type'], R = unknown>(
+    type: T,
+    data?: WebviewMessagePayload<T>,
     timeout = 5000
-  ): Promise<T> {
-    const id = Math.random().toString(36).substring(2, 11) + Date.now().toString(36);
-    return new Promise<T>((resolve, reject) => {
+  ): Promise<R> {
+    const id = crypto.randomUUID();
+    return new Promise<R>((resolve, reject) => {
       this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject });
       this.vscode.postMessage({ type, data, _rpcId: id });
       setTimeout(() => {

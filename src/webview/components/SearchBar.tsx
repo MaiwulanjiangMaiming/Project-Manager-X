@@ -1,4 +1,5 @@
 import React, { memo } from 'react';
+import { Settings } from '../../types';
 
 interface SearchBarProps {
   value: string;
@@ -58,7 +59,7 @@ function SearchBar({
         <select
           className="sort-select"
           value={sortBy}
-          onChange={(e) => onSortChange(e.target.value as any)}
+          onChange={(e) => onSortChange(e.target.value as Settings['sortBy'])}
           title="Sort projects"
         >
           <option value="recent">Recent</option>

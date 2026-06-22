@@ -51,19 +51,11 @@ async function build() {
       }
     }
 
+    // CSS is kept as a separate file and loaded via a nonce-bearing <link>.
+    // This lets extension.ts use a strict style-src CSP instead of 'unsafe-inline'.
     const cssPath = './src/webview/styles/global.css';
     if (fs.existsSync(cssPath)) {
       fs.copyFileSync(cssPath, './dist/webview.css');
-    }
-
-    const cssDistPath = './dist/webview.css';
-    const jsDistPath = './dist/webview.js';
-    if (fs.existsSync(cssDistPath) && fs.existsSync(jsDistPath)) {
-      const css = fs.readFileSync(cssDistPath, 'utf8');
-      const js = fs.readFileSync(jsDistPath, 'utf8');
-      const inlined = js + `\n(function(){var s=document.createElement('style');s.textContent=${JSON.stringify(css)};document.head.appendChild(s);})();`;
-      fs.writeFileSync(jsDistPath, inlined);
-      fs.unlinkSync(cssDistPath);
     }
 
     console.log('Build complete');

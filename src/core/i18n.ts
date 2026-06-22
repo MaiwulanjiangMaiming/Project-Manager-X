@@ -13,6 +13,7 @@ const en: TranslationMap = {
   // Notifications
   'project.saved': 'Project "{0}" saved',
   'project.deleted': 'Project "{0}" deleted',
+  'project.deleteConfirm': 'Delete project "{0}"? This cannot be undone.',
   'project.restored': 'Project "{0}" restored',
   'project.updated': 'Project updated',
   'project.reordered': 'Projects reordered',
@@ -24,6 +25,8 @@ const en: TranslationMap = {
     'Project Manager X: failed to read projects.json after {0} attempts. Keeping previous data. ({1})',
   'project.metadataReadFailed':
     'Project Manager X: failed to read metadata.json after {0} attempts. ({1})',
+  'project.metadataValidationFailed':
+    'Project Manager X: metadata.json validation failed. Using previous data.',
 
   // Tags
   'tag.added': 'Tag "{0}" added',
@@ -63,14 +66,13 @@ const en: TranslationMap = {
   'command.autoMatch': 'Auto Match Workspace',
   'command.export': 'Export Projects',
   'command.restoreBackup': 'Restore Backup',
-  'command.showGlobalTasks': 'Show Global Tasks',
-  'command.openProjectDetail': 'Open Project Detail',
 };
 
 const zh: TranslationMap = {
   // Notifications
   'project.saved': '项目 "{0}" 已保存',
   'project.deleted': '项目 "{0}" 已删除',
+  'project.deleteConfirm': '删除项目 "{0}"？此操作无法撤销。',
   'project.restored': '项目 "{0}" 已恢复',
   'project.updated': '项目已更新',
   'project.reordered': '项目已重新排序',
@@ -80,6 +82,7 @@ const zh: TranslationMap = {
   'project.readFailed':
     'Project Manager X：读取 projects.json 失败（尝试 {0} 次），保留之前的数据。({1})',
   'project.metadataReadFailed': 'Project Manager X：读取 metadata.json 失败（尝试 {0} 次）。({1})',
+  'project.metadataValidationFailed': 'Project Manager X：metadata.json 验证失败，使用之前的数据。',
 
   // Tags
   'tag.added': '标签 "{0}" 已添加',
@@ -119,8 +122,6 @@ const zh: TranslationMap = {
   'command.autoMatch': '自动匹配工作区',
   'command.export': '导出项目',
   'command.restoreBackup': '恢复备份',
-  'command.showGlobalTasks': '查看全局任务',
-  'command.openProjectDetail': '打开项目详情',
 };
 
 const locales: Record<string, TranslationMap> = { en, zh };

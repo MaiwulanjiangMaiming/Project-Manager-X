@@ -5,7 +5,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { Project, Task, TaskStatus, Milestone, Note, Tag } from '../types';
+import { Project, Task, TaskStatus, Milestone, Note, Tag, WebviewMessage } from '../types';
 import { useProjectStore } from './store/useProjectStore';
 import { rpc } from './rpc/webviewRPC';
 import SearchBar from './components/SearchBar';
@@ -19,12 +19,15 @@ import './styles/global.css';
 
 import GlobalTaskView from './components/GlobalTaskView';
 
-function debounce<T extends (...args: any[]) => any>(fn: T, ms: number): T {
+function debounce<T extends (...args: never[]) => unknown>(
+  fn: T,
+  ms: number
+): (...args: Parameters<T>) => void {
   let timer: ReturnType<typeof setTimeout>;
-  return ((...args: any[]) => {
+  return (...args) => {
     clearTimeout(timer);
     timer = setTimeout(() => fn(...args), ms);
-  }) as any;
+  };
 }
 
 export default function App() {
@@ -139,6 +142,15 @@ export default function App() {
         const isDark = kind === 1 || kind === 3; // dark or high contrast dark
         document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
       }
+      if (message.type === 'projectPathStatusUpdated') {
+        const updates: { projectId: string; pathExists: boolean }[] = message.data || [];
+        useProjectStore.setState((state) => ({
+          projects: state.projects.map((p) => {
+            const update = updates.find((u) => u.projectId === p.id);
+            return update ? { ...p, pathExists: update.pathExists } : p;
+          }),
+        }));
+      }
       if (message._rpcId) {
         rpc.handleResponse(message._rpcId, message.data, message.error);
       }
@@ -152,9 +164,15 @@ export default function App() {
     [setSearchQuery]
   );
 
-  const sendMessage = useCallback((type: string, data?: any) => {
-    rpc.send(type, data);
-  }, []);
+  const sendMessage = useCallback(
+    <T extends WebviewMessage['type']>(
+      type: T,
+      data?: Extract<WebviewMessage, { type: T }>['data']
+    ) => {
+      rpc.send(type, data as Parameters<typeof rpc.send<T>>[1]);
+    },
+    []
+  );
 
   const handleOpenProject = useCallback(
     (projectId: string) => {
@@ -320,7 +338,7 @@ export default function App() {
 
   const handleDeleteChangelog = useCallback(
     (entryId: string) => {
-      sendMessage('deleteChangelog', { entryId });
+      sendMessage('deleteChangelog', { changelogId: entryId });
     },
     [sendMessage]
   );
@@ -394,7 +412,7 @@ export default function App() {
           tasks={tasks}
           projects={projects}
           onCreateTask={(projectId, title, category, priority) =>
-            handleCreateTask(projectId, { title, category, priority } as any)
+            handleCreateTask(projectId, { title, category, priority })
           }
           onUpdateTask={handleUpdateTask}
           onDeleteTask={handleDeleteTask}
@@ -537,6 +555,10 @@ export default function App() {
               searchQuery={searchQuery}
               onAddDetectFolder={handleAddDetectFolder}
               onImportFromProjectManager={handleImportFromProjectManager}
+              onClearSearch={() => {
+                setSearchQuery('');
+                setInputSearchValue('');
+              }}
             />
           ) : (
             <ProjectList

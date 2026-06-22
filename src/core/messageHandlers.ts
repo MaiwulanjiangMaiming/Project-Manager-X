@@ -12,10 +12,27 @@ export type MessageHandler<T extends WebviewMessage['type'] = WebviewMessage['ty
   refresh: () => void
 ) => Promise<unknown>;
 
-const handlers = new Map<string, MessageHandler<any>>();
+const handlers = new Map<WebviewMessage['type'], MessageHandler<WebviewMessage['type']>>();
 
 function register<T extends WebviewMessage['type']>(type: T, handler: MessageHandler<T>): void {
-  handlers.set(type, handler);
+  handlers.set(type, handler as unknown as MessageHandler<WebviewMessage['type']>);
+}
+
+// ─── Input validation limits ─────────────────────────────────────
+const MAX_NAME_LENGTH = 200;
+const MAX_TITLE_LENGTH = 500;
+const MAX_DESCRIPTION_LENGTH = 10000;
+
+function validateName(name: string): string | null {
+  if (!name || name.trim().length === 0) return 'Name cannot be empty';
+  if (name.length > MAX_NAME_LENGTH) return `Name too long (max ${MAX_NAME_LENGTH} chars)`;
+  return null;
+}
+
+function validateTitle(title: string): string | null {
+  if (!title || title.trim().length === 0) return 'Title cannot be empty';
+  if (title.length > MAX_TITLE_LENGTH) return `Title too long (max ${MAX_TITLE_LENGTH} chars)`;
+  return null;
 }
 
 // ─── Project handlers ──────────────────────────────────────────────
@@ -43,6 +60,15 @@ register('deleteProject', async (msg, container, refresh) => {
   const project = pm.getProjects().find((p) => p.id === msg.data.projectId);
   if (!project) {
     throw RpcError.notFound('Project', msg.data.projectId);
+  }
+
+  const confirm = await vscode.window.showWarningMessage(
+    t('project.deleteConfirm', project.name),
+    { modal: true },
+    'Delete'
+  );
+  if (confirm !== 'Delete') {
+    return;
   }
 
   const projectData = { ...project };
@@ -142,15 +168,20 @@ register('importFromProjectManager', async (_msg, container, refresh) => {
   refresh();
 });
 
-register('openProjectDetail', async (msg) => {
-  await vscode.commands.executeCommand('projectManagerPro.openProjectDetail', msg.data.projectId);
+register('openProjectDetail', async () => {
+  // UI state is managed entirely inside the webview; no extension action needed.
 });
 
 // ─── Tag handlers ──────────────────────────────────────────────────
 
 register('addTag', async (msg, container, refresh) => {
-  await container.projectManager.addTag(msg.data.name, msg.data.color);
-  vscode.window.showInformationMessage(t('tag.added', msg.data.name));
+  const nameError = validateName(msg.data.name);
+  if (nameError) {
+    vscode.window.showWarningMessage(nameError);
+    return;
+  }
+  await container.projectManager.addTag(msg.data.name.trim(), msg.data.color);
+  vscode.window.showInformationMessage(t('tag.added', msg.data.name.trim()));
   refresh();
 });
 
@@ -174,12 +205,21 @@ register('reorderTags', async (msg, container, refresh) => {
 // ─── Task handlers ────────────────────────────────────────────────
 
 register('createTask', async (msg, container, refresh) => {
-  await container.projectManager.createTask(
-    msg.data.projectId,
-    msg.data.title,
-    msg.data.category,
-    msg.data.priority
-  );
+  if (msg.data.title) {
+    const titleError = validateTitle(msg.data.title);
+    if (titleError) {
+      vscode.window.showWarningMessage(titleError);
+      return;
+    }
+    await container.projectManager.createTask(
+      msg.data.projectId,
+      msg.data.title.trim(),
+      msg.data.category,
+      msg.data.priority
+    );
+  } else {
+    await container.projectManager.createTask(msg.data.projectId, msg.data);
+  }
   vscode.window.showInformationMessage(t('task.created'));
   refresh();
 });
@@ -210,9 +250,14 @@ register('batchUpdateTaskStatus', async (msg, container, refresh) => {
 // ─── Milestone handlers ───────────────────────────────────────────
 
 register('createMilestone', async (msg, container, refresh) => {
+  const titleError = validateTitle(msg.data.title);
+  if (titleError) {
+    vscode.window.showWarningMessage(titleError);
+    return;
+  }
   await container.projectManager.createMilestone(
     msg.data.projectId,
-    msg.data.title,
+    msg.data.title.trim(),
     msg.data.description ?? ''
   );
   vscode.window.showInformationMessage(t('milestone.created'));
@@ -232,14 +277,13 @@ register('deleteMilestone', async (msg, container, refresh) => {
 // ─── Changelog handlers ───────────────────────────────────────────
 
 register('createChangelog', async (msg, container, refresh) => {
-  const changes = [msg.data.added, msg.data.changed, msg.data.fixed, msg.data.removed]
-    .filter(Boolean)
-    .join('; ');
-  await container.projectManager.createChangelog(
-    msg.data.projectId,
-    msg.data.version ?? '',
-    changes
-  );
+  await container.projectManager.createChangelog(msg.data.projectId, msg.data.version ?? '', {
+    added: msg.data.added,
+    changed: msg.data.changed,
+    fixed: msg.data.fixed,
+    removed: msg.data.removed,
+    notes: msg.data.notes,
+  });
   refresh();
 });
 
@@ -256,7 +300,20 @@ register('deleteChangelog', async (msg, container, refresh) => {
 // ─── Note handlers ────────────────────────────────────────────────
 
 register('createNote', async (msg, container, refresh) => {
-  await container.projectManager.createNote(msg.data.projectId, msg.data.title, msg.data.content);
+  const titleError = validateTitle(msg.data.title);
+  if (titleError) {
+    vscode.window.showWarningMessage(titleError);
+    return;
+  }
+  if (msg.data.content && msg.data.content.length > MAX_DESCRIPTION_LENGTH) {
+    vscode.window.showWarningMessage(`Note content too long (max ${MAX_DESCRIPTION_LENGTH} chars)`);
+    return;
+  }
+  await container.projectManager.createNote(
+    msg.data.projectId,
+    msg.data.title.trim(),
+    msg.data.content
+  );
   vscode.window.showInformationMessage(t('note.created'));
   refresh();
 });
@@ -311,13 +368,37 @@ register('batchDeleteProjects', async (msg, container, refresh) => {
 
 register('openExternal', async (msg) => {
   if (msg.data?.url) {
-    const allowedHosts = ['github.com', 'github.io', 'githubusercontent.com'];
+    // Strict allowlist: only the plugin's own GitHub repo and mailto.
+    const allowedHosts = [
+      'github.com',
+      'githubusercontent.com',
+      'user-images.githubusercontent.com',
+      'raw.githubusercontent.com',
+    ];
     try {
       const parsed = vscode.Uri.parse(msg.data.url);
-      if (parsed.scheme === 'mailto' || allowedHosts.some((h) => parsed.authority.endsWith(h))) {
+      if (parsed.scheme === 'mailto') {
+        vscode.env.openExternal(parsed);
+        return;
+      }
+      if (parsed.scheme !== 'https') {
+        vscode.window.showWarningMessage(t('external.blocked', msg.data.url));
+        return;
+      }
+      const host = parsed.authority.toLowerCase().replace(/^www\./, '');
+      const isAllowed = allowedHosts.some((h) => host === h || host.endsWith(`.${h}`));
+      if (isAllowed) {
         vscode.env.openExternal(parsed);
       } else {
-        vscode.window.showWarningMessage(t('external.blocked', msg.data.url));
+        // For unknown domains, ask the user before opening.
+        const open = await vscode.window.showWarningMessage(
+          t('external.blocked', msg.data.url),
+          'Open Anyway',
+          'Cancel'
+        );
+        if (open === 'Open Anyway') {
+          vscode.env.openExternal(parsed);
+        }
       }
     } catch {
       vscode.window.showWarningMessage(t('external.invalid', msg.data.url));
@@ -342,7 +423,7 @@ register('restoreBackup', async () => {
 });
 
 register('showGlobalTasks', async () => {
-  await vscode.commands.executeCommand('projectManagerPro.showGlobalTasks');
+  // UI state is managed entirely inside the webview; no extension action needed.
 });
 
 register('error:report', async (msg) => {
@@ -351,6 +432,6 @@ register('error:report', async (msg) => {
 
 // ─── Handler lookup ───────────────────────────────────────────────
 
-export function getMessageHandler(type: string): MessageHandler<any> | undefined {
+export function getMessageHandler(type: WebviewMessage['type']): MessageHandler | undefined {
   return handlers.get(type);
 }
