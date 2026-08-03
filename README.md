@@ -27,15 +27,21 @@ A powerful VS Code extension for managing projects with tags, tasks, milestones,
 - **Changelog**: Track project changes with versioned entries
 - **Notes**: Rich text notes for each project
 - **Multi-IDE Import**: Import from VS Code, Trae, Trae CN, Cursor, Windsurf
+- **Cross-IDE Sync**: Shared `metadata.json` keeps tasks, tags, and settings synchronized across VS Code, Cursor, Trae, and Windsurf
+- **Remote IDE Support**: Detects and manages remote projects over SSH, WSL, Dev Container, and Codespaces (`extensionKind: ["ui"]` runs locally)
+- **Internationalization (i18n)**: Full English/Chinese localization that follows the VS Code display language
 - **Custom Sorting**: Drag to reorder projects in custom mode
 - **Batch Operations**: Select and delete multiple projects at once
 - **Keyboard Navigation**: Full keyboard support with arrow keys and shortcuts
-- ✅ **Theme Adaptation**: Automatically adapts to VS Code dark/light/high contrast themes
-- ✅ **Progress Notifications**: Visual feedback for long-running operations
-- ✅ **Undo Support**: Undo project deletion within 5 seconds
-- ✅ **Quick Switch Enhancement**: Shows Git branch, pending tasks, and last opened time
-- ✅ **Code Quality**: ESLint + Prettier + Husky pre-commit hooks
-- ✅ **Test Coverage**: 65+ unit tests for core modules
+- **Theme Adaptation**: Automatically adapts to VS Code dark/light/high contrast themes
+- **Progress Notifications**: Visual feedback for long-running operations
+- **Undo Support**: Undo project deletion within 5 seconds
+- **Quick Switch Enhancement**: Shows Git branch, pending tasks, and last opened time
+- **Security Hardening**: CSP with nonce, path validation, input sanitization, URL allowlist
+- **Atomic File Writes**: Crash-safe writes via temp file + rename (with Windows fallback)
+- **Auto Backup**: gzip-compressed backups with retention pruning
+- **Code Quality**: ESLint + Prettier + Husky pre-commit hooks
+- **Test Coverage**: 84+ unit tests for core modules
 
 ## Installation
 
@@ -88,12 +94,23 @@ Search for **"Project Manager X"** in the Extensions view (`Cmd+Shift+X`)
 
 ## Configuration
 
+| Setting                                     | Default | Description                                                                                                         |
+| ------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------- |
+| `projectManagerPro.projectsLocation`        | `""`    | Custom location for `projects.json`. Leave empty to use `~/.project-manager-pro/`. Supports `~` for home directory. |
+| `projectManagerPro.autoDetect`              | `true`  | Automatically detect projects in configured folders                                                                 |
+| `projectManagerPro.showGitStatus`           | `true`  | Show git status indicators for projects                                                                             |
+| `projectManagerPro.compactView`             | `false` | Use compact view for project cards                                                                                  |
+| `projectManagerPro.enableReminders`         | `true`  | Enable task due date reminders                                                                                      |
+| `projectManagerPro.reminderAdvanceHours`    | `24`    | Hours before due date to show reminder (1–168)                                                                      |
+| `projectManagerPro.reminderIntervalMinutes` | `60`    | Minutes between reminder polling checks (5–1440)                                                                    |
+
 ```json
 {
   "projectManagerPro.autoDetect": true,
   "projectManagerPro.showGitStatus": true,
   "projectManagerPro.compactView": false,
-  "projectManagerPro.enableReminders": true
+  "projectManagerPro.enableReminders": true,
+  "projectManagerPro.reminderAdvanceHours": 24
 }
 ```
 
@@ -102,26 +119,30 @@ Search for **"Project Manager X"** in the Extensions view (`Cmd+Shift+X`)
 ```
 Project-Manager-X/
 ├── src/
-│   ├── __tests__/            # Unit tests (65+ tests)
+│   ├── __tests__/            # Unit tests (84+ tests)
 │   ├── __mocks__/            # VS Code API mocks
-│   ├── extension.ts          # Main entry
+│   ├── extension.ts          # Main entry & webview provider
 │   ├── core/                 # Core modules
-│   │   ├── storage.ts        # Data persistence
+│   │   ├── storage.ts        # Data persistence (atomic writes)
 │   │   ├── projectManager.ts # Business logic
 │   │   ├── container.ts      # Dependency injection
+│   │   ├── messageHandlers.ts# Webview RPC handlers
+│   │   ├── i18n.ts           # Internationalization (en/zh)
 │   │   ├── migrations.ts     # Data migrations
-│   │   ├── backup.ts         # Auto backup
-│   │   ├── smartWatcher.ts   # File watching
+│   │   ├── backup.ts         # Auto backup (gzip)
+│   │   ├── smartWatcher.ts   # File watching (debounced)
 │   │   ├── statusBar.ts      # Status bar integration
 │   │   └── reminderSystem.ts # Task reminders
 │   ├── commands/             # Command handlers
 │   ├── types/                # Type definitions
+│   ├── utils/               # Shared utilities
 │   └── webview/              # React frontend
 │       ├── store/            # Zustand state
 │       ├── rpc/              # Type-safe RPC
+│       ├── hooks/            # React hooks (useT, useKeyboardNav)
 │       ├── components/       # UI components
 │       └── styles/           # CSS
-├── build.js                  # Build script
+├── build.js                  # esbuild bundler
 └── package.json
 ```
 
