@@ -28,8 +28,46 @@ export function registerWorkspaceCommands(
       let matchedAny = false;
 
       for (const folder of workspaceFolders) {
-        const workspacePath = folder.uri.fsPath;
-        const matched = projects.find((p) => p.path === workspacePath);
+        const uri = folder.uri;
+        const isRemote = uri.scheme === 'vscode-remote';
+        // Use uri.path for remote, uri.fsPath for local — consistent with
+        // how saveCurrentProject stores the path.
+        const workspacePath = isRemote ? uri.path : uri.fsPath;
+
+        // Parse remote authority (e.g. "ssh-remote+host" → type=ssh, host=host)
+        // to match against project.remote metadata.
+        let remoteKind = '';
+        let remoteTarget = '';
+        if (isRemote) {
+          const authority = uri.authority;
+          const plusIdx = authority.indexOf('+');
+          if (plusIdx >= 0) {
+            remoteKind = authority.slice(0, plusIdx);
+            remoteTarget = decodeURIComponent(authority.slice(plusIdx + 1));
+          }
+        }
+
+        const matched = projects.find((p) => {
+          if (p.path !== workspacePath) return false;
+          if (!isRemote) return !p.remote; // local: match projects without remote info
+          // Remote: verify remote type and host/container match
+          if (!p.remote) return false;
+          switch (remoteKind) {
+            case 'ssh-remote':
+              return p.remote.type === 'ssh' && p.remote.host === remoteTarget;
+            case 'wsl':
+              return p.remote.type === 'wsl' && p.remote.host === remoteTarget;
+            case 'dev-container':
+              return p.remote.type === 'devcontainer' && p.remote.container === remoteTarget;
+            case 'attached-container':
+              return p.remote.type === 'docker' && p.remote.container === remoteTarget;
+            case 'codespaces':
+              return p.remote.type === 'codespaces' && p.remote.host === remoteTarget;
+            default:
+              return true;
+          }
+        });
+
         if (!matched) continue;
 
         const updated = { ...matched, lastOpened: Date.now() };

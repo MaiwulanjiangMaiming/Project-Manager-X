@@ -95,67 +95,108 @@ export class ProjectManager {
     return this.storage.getData();
   }
 
+  /**
+   * Extract remote connection info from a vscode-remote URI.
+   * Returns undefined for local (file:) URIs.
+   *
+   * Authority formats:
+   *   ssh-remote+host, wsl+host, dev-container+container,
+   *   attached-container+container, codespaces+host
+   */
+  private extractRemoteFromUri(uri: vscode.Uri): Project['remote'] | undefined {
+    if (uri.scheme !== 'vscode-remote') return undefined;
+    const authority = uri.authority;
+    const plusIndex = authority.indexOf('+');
+    if (plusIndex === -1) return undefined;
+    const remoteKind = authority.slice(0, plusIndex);
+    const remoteTarget = decodeURIComponent(authority.slice(plusIndex + 1));
+    switch (remoteKind) {
+      case 'ssh-remote':
+        return { type: 'ssh', host: remoteTarget };
+      case 'wsl':
+        return { type: 'wsl', host: remoteTarget };
+      case 'dev-container':
+        return { type: 'devcontainer', container: remoteTarget };
+      case 'attached-container':
+        return { type: 'docker', container: remoteTarget };
+      case 'codespaces':
+        return { type: 'codespaces', host: remoteTarget };
+      default:
+        return undefined;
+    }
+  }
+
+  /**
+   * Build the VS Code URI for opening a project, handling both local and
+   * remote (SSH, Docker, WSL, DevContainer, Codespaces) projects.
+   */
+  private buildProjectUri(project: Project): vscode.Uri {
+    const remoteType =
+      project.remote?.type ??
+      (['ssh', 'docker', 'wsl', 'devcontainer', 'codespaces'].includes(project.type)
+        ? (project.type as NonNullable<Project['remote']>['type'])
+        : undefined);
+
+    if (!remoteType) {
+      return vscode.Uri.file(project.path);
+    }
+
+    const host = project.remote?.host || '';
+    const container = project.remote?.container || '';
+
+    switch (remoteType) {
+      case 'ssh':
+        return vscode.Uri.parse(
+          `vscode-remote://ssh-remote+${encodeURIComponent(host)}${project.path}`
+        );
+      case 'docker':
+        return vscode.Uri.parse(
+          `vscode-remote://attached-container+${encodeURIComponent(container)}${project.path}`
+        );
+      case 'wsl':
+        return vscode.Uri.parse(`vscode-remote://wsl+${encodeURIComponent(host)}${project.path}`);
+      case 'devcontainer':
+        return vscode.Uri.parse(
+          `vscode-remote://dev-container+${encodeURIComponent(container)}${project.path}`
+        );
+      case 'codespaces':
+        return vscode.Uri.parse(
+          `vscode-remote://codespaces+${encodeURIComponent(host)}${project.path}`
+        );
+      default:
+        return vscode.Uri.file(project.path);
+    }
+  }
+
   async openProject(projectId: string, newWindow: boolean): Promise<void> {
     const project = this.getProjects().find((p) => p.id === projectId);
     if (!project) return;
 
-    let uri: vscode.Uri;
-    if (project.remote) {
-      switch (project.remote.type) {
-        case 'ssh':
-          uri = vscode.Uri.parse(
-            `vscode-remote://ssh-remote+${project.remote.host}${project.path}`
-          );
-          break;
-        case 'docker':
-          uri = vscode.Uri.parse(
-            `vscode-remote://attached-container+${project.remote.container}${project.path}`
-          );
-          break;
-        case 'wsl':
-          uri = vscode.Uri.parse(`vscode-remote://wsl+${project.remote.host}${project.path}`);
-          break;
-        case 'devcontainer':
-          uri = vscode.Uri.parse(
-            `vscode-remote://dev-container+${project.remote.container}${project.path}`
-          );
-          break;
-        case 'codespaces':
-          uri = vscode.Uri.parse(
-            `vscode-remote://codespaces+${project.remote.host}${project.path}`
-          );
-          break;
-        default:
-          uri = vscode.Uri.file(project.path);
-      }
-    } else if (['ssh', 'docker', 'wsl', 'devcontainer', 'codespaces'].includes(project.type)) {
-      switch (project.type) {
-        case 'ssh':
-          uri = vscode.Uri.parse(`vscode-remote://ssh-remote+${project.path}`);
-          break;
-        case 'docker':
-          uri = vscode.Uri.parse(`vscode-remote://attached-container+${project.path}`);
-          break;
-        case 'wsl':
-          uri = vscode.Uri.parse(`vscode-remote://wsl+${project.path}`);
-          break;
-        case 'devcontainer':
-          uri = vscode.Uri.parse(`vscode-remote://dev-container+${project.path}`);
-          break;
-        case 'codespaces':
-          uri = vscode.Uri.parse(`vscode-remote://codespaces+${project.path}`);
-          break;
-        default:
-          uri = vscode.Uri.file(project.path);
-      }
-    } else {
-      uri = vscode.Uri.file(project.path);
-    }
+    const uri = this.buildProjectUri(project);
+    const isRemote =
+      !!project.remote ||
+      ['ssh', 'docker', 'wsl', 'devcontainer', 'codespaces'].includes(project.type);
 
-    if (newWindow) {
-      await vscode.commands.executeCommand('vscode.openFolder', uri, true);
+    if (isRemote) {
+      const remoteLabel = project.remote?.host || project.remote?.container || project.type;
+      vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: `Connecting to ${remoteLabel}...`,
+          cancellable: false,
+        },
+        async () => {
+          try {
+            await vscode.commands.executeCommand('vscode.openFolder', uri, newWindow);
+          } catch (err) {
+            vscode.window.showErrorMessage(
+              `Failed to open remote project "${project.name}": ${String(err)}`
+            );
+          }
+        }
+      );
     } else {
-      await vscode.commands.executeCommand('vscode.openFolder', uri, false);
+      await vscode.commands.executeCommand('vscode.openFolder', uri, newWindow);
     }
 
     await this.updateProject({ ...project, lastOpened: Date.now() });
@@ -174,17 +215,21 @@ export class ProjectManager {
       const picked = await vscode.window.showQuickPick(
         [
           { label: 'Save all workspace folders', value: 'all' },
-          ...workspaceFolders.map((wf) => ({
-            label: path.basename(wf.uri.fsPath),
-            description: wf.uri.fsPath,
-            value: wf.uri.fsPath,
-          })),
+          ...workspaceFolders.map((wf) => {
+            const isRemote = wf.uri.scheme === 'vscode-remote';
+            const displayPath = isRemote ? wf.uri.path : wf.uri.fsPath;
+            return {
+              label: path.basename(displayPath),
+              description: displayPath,
+              value: wf.uri.toString(),
+            };
+          }),
         ],
         { placeHolder: 'Select workspace folders to save as projects' }
       );
       if (!picked) return;
       if (picked.value !== 'all') {
-        foldersToSave = workspaceFolders.filter((wf) => wf.uri.fsPath === picked.value);
+        foldersToSave = workspaceFolders.filter((wf) => wf.uri.toString() === picked.value);
       }
     }
 
@@ -193,20 +238,26 @@ export class ProjectManager {
     const newProjects: Project[] = [];
 
     for (const folder of foldersToSave) {
-      const rootPath = folder.uri.fsPath;
+      const uri = folder.uri;
+      const isRemote = uri.scheme === 'vscode-remote';
+      // For remote URIs, use uri.path (the remote filesystem path).
+      // For local URIs, use uri.fsPath (platform-correct local path).
+      const rootPath = isRemote ? uri.path : uri.fsPath;
       if (existing.some((p) => p.path === rootPath)) {
         continue;
       }
       const name = path.basename(rootPath);
+      const remote = this.extractRemoteFromUri(uri);
       newProjects.push({
         id: `proj-${nanoid()}`,
         name,
         path: rootPath,
         tags: [],
         enabled: true,
-        type: await this.detectProjectType(rootPath),
+        type: await this.detectProjectType(rootPath, uri),
         lifecycle: 'active',
         lastOpened: Date.now(),
+        ...(remote ? { remote } : {}),
       });
       addedNames.push(name);
     }
@@ -275,11 +326,16 @@ export class ProjectManager {
   async deleteTag(tagId: string): Promise<void> {
     await this.storage.deleteTag(tagId);
 
+    // Batch-update all projects that referenced this tag in a single write
+    // instead of calling updateProject() per project (which would write N times).
     const projects = this.getProjects();
-    for (const project of projects) {
-      if (project.tags.includes(tagId)) {
-        await this.updateProject({ ...project, tags: project.tags.filter((t) => t !== tagId) });
-      }
+    const needsUpdate = projects.some((p) => p.tags.includes(tagId));
+    if (needsUpdate) {
+      const updated = projects.map((p) => ({
+        ...p,
+        tags: p.tags.filter((t) => t !== tagId),
+      }));
+      await this.storage.saveProjects(updated);
     }
   }
 
@@ -579,32 +635,43 @@ export class ProjectManager {
     }
   }
 
-  private async detectProjectType(rootPath: string): Promise<Project['type']> {
+  private async detectProjectType(rootPath: string, uri?: vscode.Uri): Promise<Project['type']> {
+    // When a URI is provided (e.g. remote workspace), use vscode.workspace.fs
+    // which can access both local and remote file systems. Otherwise fall
+    // back to fs.promises for local paths (faster, no URI overhead).
     const exists = async (p: string) => {
+      if (uri) {
+        try {
+          await vscode.workspace.fs.stat(vscode.Uri.joinPath(uri, p));
+          return true;
+        } catch {
+          return false;
+        }
+      }
       try {
-        await fs.promises.access(p);
+        await fs.promises.access(path.join(rootPath, p));
         return true;
       } catch {
         return false;
       }
     };
-    if (await exists(path.join(rootPath, '.git'))) return 'git';
-    if (await exists(path.join(rootPath, '.hg'))) return 'mercurial';
-    if (await exists(path.join(rootPath, '.svn'))) return 'svn';
-    if (await exists(path.join(rootPath, '.vscode'))) return 'vscode';
-    if (await exists(path.join(rootPath, 'package.json'))) return 'node';
-    if (await exists(path.join(rootPath, 'Cargo.toml'))) return 'rust';
-    if (await exists(path.join(rootPath, 'go.mod'))) return 'go';
+    if (await exists('.git')) return 'git';
+    if (await exists('.hg')) return 'mercurial';
+    if (await exists('.svn')) return 'svn';
+    if (await exists('.vscode')) return 'vscode';
+    if (await exists('package.json')) return 'node';
+    if (await exists('Cargo.toml')) return 'rust';
+    if (await exists('go.mod')) return 'go';
     if (
-      (await exists(path.join(rootPath, 'requirements.txt'))) ||
-      (await exists(path.join(rootPath, 'pyproject.toml'))) ||
-      (await exists(path.join(rootPath, 'setup.py')))
+      (await exists('requirements.txt')) ||
+      (await exists('pyproject.toml')) ||
+      (await exists('setup.py'))
     )
       return 'python';
     if (
-      (await exists(path.join(rootPath, 'pom.xml'))) ||
-      (await exists(path.join(rootPath, 'build.gradle'))) ||
-      (await exists(path.join(rootPath, 'build.gradle.kts')))
+      (await exists('pom.xml')) ||
+      (await exists('build.gradle')) ||
+      (await exists('build.gradle.kts'))
     )
       return 'java';
     return 'any';
@@ -700,6 +767,57 @@ export class ProjectManager {
         lifecycle: inferLifecycle(Date.now()),
       },
     ];
+  }
+
+  /**
+   * Remote-friendly version of findGitRepos that uses vscode.workspace.fs
+   * to access files across local and remote file systems. Used when the
+   * user selects a folder via the Open Dialog in a remote workspace.
+   */
+  private async findGitReposRemote(
+    dirUri: vscode.Uri,
+    maxDepth: number,
+    currentDepth: number = 0
+  ): Promise<Project[]> {
+    if (currentDepth >= maxDepth) return [];
+
+    // Check if this directory is a git repo
+    try {
+      await vscode.workspace.fs.stat(vscode.Uri.joinPath(dirUri, '.git'));
+      const name = path.basename(dirUri.path);
+      const remote = this.extractRemoteFromUri(dirUri);
+      return [
+        {
+          id: `git-${nanoid()}`,
+          name,
+          path: dirUri.path,
+          tags: [],
+          enabled: true,
+          type: 'git',
+          lifecycle: inferLifecycle(Date.now()),
+          ...(remote ? { remote } : {}),
+        },
+      ];
+    } catch {
+      // not a git repo — scan subdirectories
+    }
+
+    try {
+      const entries = await vscode.workspace.fs.readDirectory(dirUri);
+      const skipDirs = new Set(['node_modules', 'vendor', 'dist', 'build', 'out', '__pycache__']);
+      const subDirUris: vscode.Uri[] = [];
+      for (const [name, type] of entries) {
+        if (type === vscode.FileType.Directory && !name.startsWith('.') && !skipDirs.has(name)) {
+          subDirUris.push(vscode.Uri.joinPath(dirUri, name));
+        }
+      }
+      const results = await mapAsyncWithLimit(subDirUris, 8, (subUri) =>
+        this.findGitReposRemote(subUri, maxDepth, currentDepth + 1)
+      );
+      return results.flat();
+    } catch {
+      return [];
+    }
   }
 
   private async findVSCodeWorkspaces(
@@ -826,18 +944,22 @@ export class ProjectManager {
   }
 
   async addDetectFolder(): Promise<void> {
-    const home = os.homedir();
+    // Use the current workspace folder as the default location so the
+    // dialog opens in the right place (local or remote file system).
+    const defaultUri = vscode.workspace.workspaceFolders?.[0]?.uri || vscode.Uri.file(os.homedir());
     const result = await vscode.window.showOpenDialog({
       canSelectFiles: false,
       canSelectFolders: true,
       canSelectMany: false,
-      defaultUri: vscode.Uri.file(home),
+      defaultUri,
       openLabel: 'Select Folder to Scan',
     });
 
     if (!result || result.length === 0) return;
 
-    const folderPath = result[0].fsPath;
+    const selectedUri = result[0];
+    const isRemote = selectedUri.scheme === 'vscode-remote';
+    const folderPath = isRemote ? selectedUri.path : selectedUri.fsPath;
 
     const detected = await vscode.window.withProgress(
       {
@@ -846,6 +968,11 @@ export class ProjectManager {
         cancellable: false,
       },
       async () => {
+        // Use vscode.workspace.fs for remote folders (works from a UI
+        // extension); use fs.promises for local folders (faster).
+        if (isRemote) {
+          return this.findGitReposRemote(selectedUri, 3);
+        }
         return this.findGitRepos(folderPath, 3);
       }
     );
