@@ -5,6 +5,47 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.6] - 2026-08-03
+
+### Changed
+
+- **Complete internationalization** — finished converting every remaining hardcoded user-facing string to the i18n system; all notification messages, button labels, validation errors, reminder messages, Quick Switch detail labels, auto-detect prompts, and webview enum displays (task status, priority, category, lifecycle, milestone status) now render in the user's locale (English/Chinese)
+- **Enum labels fully localized** — task statuses, priorities, categories, project lifecycles, and milestone statuses are now displayed through translated label maps instead of raw `value.replace('_', ' ')` strings, in both `ProjectDetail` and `GlobalTaskView`
+- **Reactive store subscriptions** — fixed `useProjectStore.getState()` anti-pattern in `App.tsx` render body (`currentWorkspacePath`, `version`); these now use proper Zustand selectors so the UI re-renders when the values change
+
+### Fixed
+
+- **`reminderSystem` messages localized** — task due/overdue reminders and the "View Task" button now use `t()` instead of hardcoded English; the module now imports the i18n translator
+- **`messageHandlers` button labels localized** — `Delete`, `Undo`, `Open Anyway`, and `Cancel` buttons in confirmation dialogs now use translated labels with correct round-trip comparison
+- **`messageHandlers` validation localized** — name/title/note length validation errors now use translated messages
+- **`projectCommands.quickSwitch` detail labels localized** — "pending" task count and "Last opened" labels now render in the active locale
+- **`extension.ts` auto-detect prompts localized** — the "found N new projects" prompt and its `Add All` / `Review` / `Ignore` buttons now use `t()`
+- **Dead code removed** — removed the unused `view` field from `ProjectManagerWebviewProvider`; removed the now-unused `LIFECYCLE_LABELS` import from `ProjectDetail`
+
+## [1.2.5] - 2026-08-03
+
+### Added
+
+- **Remote IDE support** — added `extensionKind: ["ui"]` so the extension runs on the local UI host even in remote workspaces; remote projects are detected from `vscode-remote://` URIs and stored with a `remote` field (type, host, container) for SSH, WSL, Dev Container, attached-container, and Codespaces connections
+- **Remote project matching** — `autoMatchWorkspace` now parses remote authority and matches against stored `project.remote` metadata so remote workspaces update `lastOpened` correctly
+
+### Changed
+
+- **Cross-IDE data sync** — metadata (tasks, milestones, changelog, snapshots, notes, tags, settings) now lives in a shared `metadata.json` file instead of extension globalState, enabling synchronization across VS Code, Cursor, Trae, and Windsurf
+- **Import flow i18n** — the Project Manager import flow (IDE selection, file picker, success/skip messages) now uses translated strings
+
+## [1.2.4] - 2026-06-22
+
+### Changed
+
+- **Webview i18n** — added `useT` hook for React components; converted hardcoded strings in `ProjectCard`, `ProjectDetail`, `TagFilter`, `GlobalTaskView`, `SearchBar`, `EmptyState`, and `App` to use the translation system
+- **Date formatting i18n** — `formatLastOpened` now accepts an optional translator and returns localized relative-time strings
+- **Error boundary i18n** — the error boundary fallback UI now renders translated text
+
+### Added
+
+- 100+ new translation keys for webview UI strings across both English and Chinese locales
+
 ## [1.2.3] - 2026-06-08
 
 ### Changed

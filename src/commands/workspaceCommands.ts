@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
 import { Container } from '../core/container';
+import { t } from '../core/i18n';
 
 export function registerWorkspaceCommands(
   ctx: vscode.ExtensionContext,
@@ -76,7 +77,7 @@ export function registerWorkspaceCommands(
           .getTasks(updated.id)
           .filter((t) => t.status !== 'done' && t.status !== 'cancelled').length;
         container.statusBar.update(updated, openTasks);
-        vscode.window.setStatusBarMessage(`Matched: ${updated.name}`, 3000);
+        vscode.window.setStatusBarMessage(t('matched', updated.name), 3000);
         matchedAny = true;
       }
 
@@ -88,7 +89,7 @@ export function registerWorkspaceCommands(
     vscode.commands.registerCommand('projectManagerPro.restoreBackup', async () => {
       const backups = await container.backupManager.listBackups();
       if (backups.length === 0) {
-        vscode.window.showInformationMessage('No backups available');
+        vscode.window.showInformationMessage(t('backup.noBackups'));
         return;
       }
 
@@ -101,18 +102,18 @@ export function registerWorkspaceCommands(
       );
 
       const selected = await vscode.window.showQuickPick(items, {
-        placeHolder: 'Select a backup to restore...',
+        placeHolder: t('command.selectBackup'),
       });
 
       if (!selected) return;
 
       const confirm = await vscode.window.showWarningMessage(
-        `Restore from ${selected.label}? Current data will be replaced.`,
-        'Restore',
-        'Cancel'
+        t('command.restoreConfirm', selected.label),
+        t('command.restore'),
+        t('command.cancel')
       );
 
-      if (confirm === 'Restore') {
+      if (confirm === t('command.restore')) {
         const success = await container.backupManager.restore(selected.fullPath);
         if (success) {
           container.projectManager.invalidateCache();
@@ -121,9 +122,9 @@ export function registerWorkspaceCommands(
             container.projectManager.forceReloadMetadata(),
           ]);
           container.onRefreshNeeded?.();
-          vscode.window.showInformationMessage('Backup restored successfully');
+          vscode.window.showInformationMessage(t('backup.restoreSuccess'));
         } else {
-          vscode.window.showErrorMessage('Failed to restore backup');
+          vscode.window.showErrorMessage(t('backup.restoreFailed'));
         }
       }
     }),

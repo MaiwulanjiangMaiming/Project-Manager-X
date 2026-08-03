@@ -24,14 +24,14 @@ const MAX_TITLE_LENGTH = 500;
 const MAX_DESCRIPTION_LENGTH = 10000;
 
 function validateName(name: string): string | null {
-  if (!name || name.trim().length === 0) return 'Name cannot be empty';
-  if (name.length > MAX_NAME_LENGTH) return `Name too long (max ${MAX_NAME_LENGTH} chars)`;
+  if (!name || name.trim().length === 0) return t('validation.nameEmpty');
+  if (name.length > MAX_NAME_LENGTH) return t('validation.nameTooLong', MAX_NAME_LENGTH);
   return null;
 }
 
 function validateTitle(title: string): string | null {
-  if (!title || title.trim().length === 0) return 'Title cannot be empty';
-  if (title.length > MAX_TITLE_LENGTH) return `Title too long (max ${MAX_TITLE_LENGTH} chars)`;
+  if (!title || title.trim().length === 0) return t('validation.titleEmpty');
+  if (title.length > MAX_TITLE_LENGTH) return t('validation.titleTooLong', MAX_TITLE_LENGTH);
   return null;
 }
 
@@ -65,9 +65,9 @@ register('deleteProject', async (msg, container, refresh) => {
   const confirm = await vscode.window.showWarningMessage(
     t('project.deleteConfirm', project.name),
     { modal: true },
-    'Delete'
+    t('command.delete')
   );
-  if (confirm !== 'Delete') {
+  if (confirm !== t('command.delete')) {
     return;
   }
 
@@ -86,9 +86,9 @@ register('deleteProject', async (msg, container, refresh) => {
 
   const undo = await vscode.window.showInformationMessage(
     t('project.deleted', projectData.name),
-    'Undo'
+    t('command.undo')
   );
-  if (undo === 'Undo') {
+  if (undo === t('command.undo')) {
     await pm.restoreProject(
       projectData,
       projectTasks,
@@ -306,7 +306,7 @@ register('createNote', async (msg, container, refresh) => {
     return;
   }
   if (msg.data.content && msg.data.content.length > MAX_DESCRIPTION_LENGTH) {
-    vscode.window.showWarningMessage(`Note content too long (max ${MAX_DESCRIPTION_LENGTH} chars)`);
+    vscode.window.showWarningMessage(t('validation.noteTooLong', MAX_DESCRIPTION_LENGTH));
     return;
   }
   await container.projectManager.createNote(
@@ -346,9 +346,9 @@ register('batchDeleteProjects', async (msg, container, refresh) => {
   const confirm = await vscode.window.showWarningMessage(
     t('batch.deleteConfirm', count, plural),
     { modal: true },
-    'Delete'
+    t('command.delete')
   );
-  if (confirm === 'Delete') {
+  if (confirm === t('command.delete')) {
     await vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Notification,
@@ -393,10 +393,10 @@ register('openExternal', async (msg) => {
         // For unknown domains, ask the user before opening.
         const open = await vscode.window.showWarningMessage(
           t('external.blocked', msg.data.url),
-          'Open Anyway',
-          'Cancel'
+          t('command.openAnyway'),
+          t('command.cancel')
         );
-        if (open === 'Open Anyway') {
+        if (open === t('command.openAnyway')) {
           vscode.env.openExternal(parsed);
         }
       }

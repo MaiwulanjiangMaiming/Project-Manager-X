@@ -1,7 +1,16 @@
 import React, { useState, memo } from 'react';
-import { Project, Tag, PROJECT_ICONS, LIFECYCLE_COLORS, LIFECYCLE_LABELS } from '../../types';
+import { Project, Tag, PROJECT_ICONS, LIFECYCLE_COLORS } from '../../types';
 import { formatLastOpened } from '../../utils/dateUtils';
+import { useT } from '../hooks/useT';
 import ContextMenu from './ContextMenu';
+
+const LIFECYCLE_LABEL_KEYS: Record<string, string> = {
+  idea: 'webview.lifecycle.idea',
+  planning: 'webview.lifecycle.planning',
+  active: 'webview.lifecycle.active',
+  maintenance: 'webview.lifecycle.maintenance',
+  archived: 'webview.lifecycle.archived',
+};
 
 interface ProjectCardProps {
   project: Project;
@@ -38,6 +47,7 @@ function ProjectCard({
   onAddToWorkspace,
   onOpenDetail,
 }: ProjectCardProps) {
+  const t = useT();
   const [showMenu, setShowMenu] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
   const [editName, setEditName] = useState(project.name);
@@ -115,7 +125,7 @@ function ProjectCard({
           <span
             className="project-lifecycle-dot"
             style={{ backgroundColor: LIFECYCLE_COLORS[project.lifecycle] }}
-            data-tip={LIFECYCLE_LABELS[project.lifecycle]}
+            data-tip={t(LIFECYCLE_LABEL_KEYS[project.lifecycle] || project.lifecycle)}
           />
           {isEditing ? (
             <input
@@ -146,14 +156,14 @@ function ProjectCard({
             </span>
           )}
           {project.pathExists === false && (
-            <span className="path-warning" data-tip="Project path not found on disk">
+            <span className="path-warning" data-tip={t('webview.project.pathNotFoundTip')}>
               <svg viewBox="0 0 16 16" fill="currentColor" width="14" height="14">
                 <path d="M6.457 1.047c.659-1.234 2.427-1.234 3.086 0l6.082 11.378A1.75 1.75 0 0114.082 15H1.918a1.75 1.75 0 01-1.543-2.575L6.457 1.047zM8 5a.75.75 0 00-.75.75v2.5a.75.75 0 001.5 0v-2.5A.75.75 0 008 5zm0 6a1 1 0 100-2 1 1 0 000 2z" />
               </svg>
             </span>
           )}
           {isCurrentWorkspace && (
-            <span className="current-badge" data-tip="Current workspace">
+            <span className="current-badge" data-tip={t('webview.project.currentWorkspaceTip')}>
               <svg viewBox="0 0 16 16" fill="currentColor" width="12" height="12">
                 <path d="M13.78 4.22a.75.75 0 010 1.06l-7.25 7.25a.75.75 0 01-1.06 0L2.22 9.28a.75.75 0 011.06-1.06L6 10.94l6.72-6.72a.75.75 0 011.06 0z" />
               </svg>
@@ -179,7 +189,7 @@ function ProjectCard({
                   e.stopPropagation();
                   onOpenProject(project.id);
                 }}
-                data-tip="Open project"
+                data-tip={t('webview.project.openProjectTip')}
               >
                 <svg viewBox="0 0 16 16" fill="currentColor">
                   <path d="M8.53 3.22a.75.75 0 00-1.06 1.06L10.19 7H2.75a.75.75 0 000 1.5h7.44l-2.97 2.97a.75.75 0 101.06 1.06l4.25-4.25a.75.75 0 000-1.06L8.53 3.22z" />
@@ -191,7 +201,7 @@ function ProjectCard({
                   e.stopPropagation();
                   onOpenInNewWindow(project.id);
                 }}
-                data-tip="Open in new window"
+                data-tip={t('webview.project.openInNewWindowTip')}
               >
                 <svg viewBox="0 0 16 16" fill="currentColor">
                   <path d="M3.5 2h4a.75.75 0 010 1.5H3.5a.25.25 0 00-.25.25v8.5c0 .138.112.25.25.25h8.5a.25.25 0 00.25-.25v-4a.75.75 0 011.5 0v4A1.75 1.75 0 0112 13.75h-8.5A1.75 1.75 0 011.75 12V3.5c0-.966.784-1.75 1.75-1.75zm7.75-1a.75.75 0 01.75.75v1.25h1.25a.75.75 0 010 1.5h-1.25v1.25a.75.75 0 01-1.5 0V4.5h-1.25a.75.75 0 010-1.5h1.25V1.75a.75.75 0 01.75-.75z" />
@@ -205,11 +215,11 @@ function ProjectCard({
             <div className="project-card-meta">
               <span className="project-path">{project.path}</span>
               <span className="project-date">
-                {formatLastOpened(project.lastOpened) || 'Never opened'}
+                {formatLastOpened(project.lastOpened, t) || t('webview.project.neverOpened')}
               </span>
               {taskCount != null && taskCount > 0 && (
                 <span className="project-task-count-badge">
-                  {taskCount} task{taskCount !== 1 ? 's' : ''}
+                  {t('webview.project.taskCount', taskCount, taskCount !== 1 ? 's' : '')}
                 </span>
               )}
             </div>
@@ -242,7 +252,7 @@ function ProjectCard({
               e.stopPropagation();
               onOpenDetail(project.id);
             }}
-            data-tip="View Details"
+            data-tip={t('webview.project.viewDetails')}
           >
             <svg viewBox="0 0 16 16" fill="currentColor">
               <path d="M2 1.75C2 .784 2.784 0 3.75 0h6.586c.464 0 .909.184 1.237.513l2.914 2.914c.329.328.513.773.513 1.237v9.586A1.75 1.75 0 0113.25 16h-9.5A1.75 1.75 0 012 14.25V1.75zm1.75-.25a.25.25 0 00-.25.25v12.5c0 .138.112.25.25.25h9.5a.25.25 0 00.25-.25V6h-2.75A1.75 1.75 0 019 4.25V1.5H3.75zm6.75.562V4.25c0 .138.112.25.25.25h2.188L10.5 2.062zM5 8a.75.75 0 000 1.5h6a.75.75 0 000-1.5H5zm0 3a.75.75 0 000 1.5h4a.75.75 0 000-1.5H5z" />
@@ -254,7 +264,7 @@ function ProjectCard({
               e.stopPropagation();
               onOpenInNewWindow(project.id);
             }}
-            data-tip="Open in New Window"
+            data-tip={t('webview.project.openInNewWindowTip')}
           >
             <svg viewBox="0 0 16 16" fill="currentColor">
               <path d="M3.5 2h4a.75.75 0 010 1.5H3.5a.25.25 0 00-.25.25v8.5c0 .138.112.25.25.25h8.5a.25.25 0 00.25-.25v-4a.75.75 0 011.5 0v4A1.75 1.75 0 0112 13.75h-8.5A1.75 1.75 0 011.75 12V3.5c0-.966.784-1.75 1.75-1.75zm7.75-1a.75.75 0 01.75.75v1.25h1.25a.75.75 0 010 1.5h-1.25v1.25a.75.75 0 01-1.5 0V4.5h-1.25a.75.75 0 010-1.5h1.25V1.75a.75.75 0 01.75-.75z" />
@@ -266,7 +276,7 @@ function ProjectCard({
               e.stopPropagation();
               setShowMenu(!showMenu);
             }}
-            data-tip="More Actions"
+            data-tip={t('webview.project.moreActions')}
           >
             <svg viewBox="0 0 16 16" fill="currentColor">
               <path d="M4 7a1 1 0 100 2 1 1 0 000-2zm4 0a1 1 0 100 2 1 1 0 000-2zm4 0a1 1 0 100 2 1 1 0 000-2z" />
@@ -281,7 +291,7 @@ function ProjectCard({
                   setShowMenu(false);
                 }}
               >
-                Show in Folder
+                {t('webview.project.showInFolder')}
               </button>
               <button
                 onClick={() => {
@@ -289,7 +299,7 @@ function ProjectCard({
                   setShowMenu(false);
                 }}
               >
-                Add to Workspace
+                {t('webview.project.addToWorkspace')}
               </button>
               <button
                 onClick={() => {
@@ -297,7 +307,7 @@ function ProjectCard({
                   setShowMenu(false);
                 }}
               >
-                Rename
+                {t('webview.project.rename')}
               </button>
               <button
                 className="danger"
@@ -306,7 +316,7 @@ function ProjectCard({
                   setShowMenu(false);
                 }}
               >
-                Delete
+                {t('webview.tag.delete')}
               </button>
             </div>
           )}
@@ -317,25 +327,47 @@ function ProjectCard({
           x={contextMenu.x}
           y={contextMenu.y}
           items={[
-            { icon: '▶', label: 'Open', onClick: () => onOpenProject(project.id) },
+            {
+              icon: isRemote ? '🔗' : '▶',
+              label: isRemote
+                ? t('webview.project.connect', project.remote?.type || project.type)
+                : t('webview.open'),
+              onClick: () => onOpenProject(project.id),
+            },
             {
               icon: '⊞',
-              label: 'Open in New Window',
+              label: t('webview.openInNewWindow'),
               onClick: () => onOpenInNewWindow(project.id),
             },
             { divider: true, icon: '', label: '', onClick: () => {} },
-            { icon: '✏️', label: 'Rename', onClick: () => setIsEditing(true) },
-            {
-              icon: '📋',
-              label: 'Copy Path',
-              onClick: () => {
-                navigator.clipboard.writeText(project.path);
-              },
-            },
+            { icon: '✏️', label: t('webview.project.rename'), onClick: () => setIsEditing(true) },
+            ...(isRemote
+              ? [
+                  {
+                    icon: '📋',
+                    label: t('webview.project.copyConnectionInfo'),
+                    onClick: () => {
+                      const info =
+                        project.remote?.host || project.remote?.container || project.path;
+                      navigator.clipboard.writeText(
+                        `${project.remote?.type || project.type}: ${info}${project.path}`
+                      );
+                    },
+                  },
+                ]
+              : [
+                  {
+                    icon: '📋',
+                    label: t('webview.copyPath'),
+                    onClick: () => {
+                      navigator.clipboard.writeText(project.path);
+                    },
+                  },
+                ]),
             { divider: true, icon: '', label: '', onClick: () => {} },
             {
               icon: '🗑',
-              label: 'Delete',
+              label: t('webview.tag.delete'),
               danger: true,
               onClick: () => onDeleteProject(project.id),
             },

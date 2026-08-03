@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { Task } from '../types';
+import { t } from './i18n';
 
 export class ReminderSystem {
   private timers: Map<string, ReturnType<typeof setTimeout>> = new Map();
@@ -113,12 +114,15 @@ export class ReminderSystem {
     this.lastRemindedTaskIds.add(task.id);
     const dueDate = new Date(task.dueDate!);
     const formatted = dueDate.toLocaleDateString();
-    vscode.window.showWarningMessage(`Task "${task.title}" is due ${formatted}`, 'View Task');
+    vscode.window.showWarningMessage(
+      t('reminder.due', task.title, formatted),
+      t('command.viewTask')
+    );
   }
 
   private showOverdueReminder(task: Task): void {
     this.lastRemindedTaskIds.add(task.id + '-overdue');
-    vscode.window.showErrorMessage(`Task "${task.title}" is overdue!`);
+    vscode.window.showErrorMessage(t('reminder.overdue', task.title));
   }
 
   dispose(): void {

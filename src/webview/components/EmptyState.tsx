@@ -1,4 +1,5 @@
 import React, { memo } from 'react';
+import { useT } from '../hooks/useT';
 
 interface EmptyStateProps {
   hasProjects: boolean;
@@ -8,43 +9,6 @@ interface EmptyStateProps {
   onClearSearch?: () => void;
 }
 
-const CONFIGS = {
-  'no-projects': {
-    icon: (
-      <svg
-        viewBox="0 0 64 64"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        className="empty-icon"
-      >
-        <path d="M32 8L8 20v24l24 12 24-12V20L32 8z" />
-        <path d="M32 32L8 20" />
-        <path d="M32 32v24" />
-        <path d="M32 32l24-12" />
-      </svg>
-    ),
-    title: 'No projects yet',
-    desc: 'Save your first project or auto-detect existing ones',
-  },
-  'no-results': {
-    icon: (
-      <svg
-        viewBox="0 0 64 64"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        className="empty-icon"
-      >
-        <circle cx="28" cy="28" r="16" />
-        <line x1="40" y1="40" x2="56" y2="56" />
-      </svg>
-    ),
-    title: 'No matching projects',
-    desc: 'No projects found matching your search',
-  },
-};
-
 function EmptyState({
   hasProjects,
   searchQuery,
@@ -52,32 +16,58 @@ function EmptyState({
   onImportFromProjectManager,
   onClearSearch,
 }: EmptyStateProps) {
-  const reason = hasProjects ? 'no-results' : 'no-projects';
-  const config = CONFIGS[reason];
+  const t = useT();
+  const isNoResults = hasProjects && !!searchQuery;
 
   return (
     <div className="empty-state enhanced">
-      {config.icon}
-      <p className="empty-title">{config.title}</p>
-      <p className="empty-subtitle">
-        {reason === 'no-results' && searchQuery
-          ? `No projects found for "${searchQuery}"`
-          : config.desc}
-      </p>
+      {isNoResults ? (
+        <>
+          <svg
+            viewBox="0 0 64 64"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            className="empty-icon"
+          >
+            <circle cx="28" cy="28" r="16" />
+            <line x1="40" y1="40" x2="56" y2="56" />
+          </svg>
+          <p className="empty-title">{t('webview.noProjectsTitle')}</p>
+          <p className="empty-subtitle">{t('webview.noProjectsDesc')}</p>
+        </>
+      ) : (
+        <>
+          <svg
+            viewBox="0 0 64 64"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            className="empty-icon"
+          >
+            <path d="M32 8L8 20v24l24 12 24-12V20L32 8z" />
+            <path d="M32 32L8 20" />
+            <path d="M32 32v24" />
+            <path d="M32 32l24-12" />
+          </svg>
+          <p className="empty-title">{t('webview.noProjectsTitle')}</p>
+          <p className="empty-subtitle">{t('webview.noProjectsDesc')}</p>
+        </>
+      )}
       {!hasProjects && (
         <div className="empty-actions">
           <button className="btn-primary" onClick={onAddDetectFolder}>
-            Scan for Projects
+            {t('webview.addFolderScan')}
           </button>
           <button className="btn-secondary" onClick={onImportFromProjectManager}>
-            Import from Project Manager
+            {t('webview.importFromPM')}
           </button>
         </div>
       )}
       {hasProjects && searchQuery && (
         <div className="empty-actions">
           <button className="btn-secondary" onClick={() => onClearSearch?.()}>
-            Clear Search
+            {t('webview.clearSearch')}
           </button>
         </div>
       )}

@@ -15,6 +15,7 @@ import ProjectDetail from './components/ProjectDetail';
 import EmptyState from './components/EmptyState';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { initTooltip } from './utils/tooltip';
+import { useT } from './hooks/useT';
 import './styles/global.css';
 
 import GlobalTaskView from './components/GlobalTaskView';
@@ -31,6 +32,7 @@ function debounce<T extends (...args: never[]) => unknown>(
 }
 
 export default function App() {
+  const t = useT();
   const projects = useProjectStore((s) => s.projects);
   const tasks = useProjectStore((s) => s.tasks);
   const milestones = useProjectStore((s) => s.milestones);
@@ -62,6 +64,8 @@ export default function App() {
   const selectAllProjects = useProjectStore((s) => s.selectAllProjects);
   const deselectAllProjects = useProjectStore((s) => s.deselectAllProjects);
   const exitManageMode = useProjectStore((s) => s.exitManageMode);
+  const currentWorkspacePath = useProjectStore((s) => s.currentWorkspacePath);
+  const version = useProjectStore((s) => s.version);
 
   const [draggedProjectId, setDraggedProjectId] = useState<string | null>(null);
   const [showSettingsPanel, setShowSettingsPanel] = useState(false);
@@ -504,24 +508,24 @@ export default function App() {
             <button
               className="btn-secondary global-tasks-btn"
               onClick={handleShowGlobalTasksView}
-              data-tip="View all tasks across projects"
+              data-tip={t('webview.viewAllTasksTip')}
               data-tip-pos="bottom"
             >
               <svg viewBox="0 0 16 16" fill="currentColor" width="14" height="14">
                 <path d="M2 3.75A.75.75 0 012.75 3h10.5a.75.75 0 010 1.5H2.75A.75.75 0 012 3.75zm0 4A.75.75 0 012.75 7h10.5a.75.75 0 010 1.5H2.75A.75.75 0 012 7.75zm0 4a.75.75 0 01.75-.75h6.5a.75.75 0 010 1.5h-6.5a.75.75 0 01-.75-.75z" />
               </svg>
-              Global Tasks
+              {t('webview.globalTasks')}
             </button>
             <button
               className={`manage-toggle-btn ${isManageMode ? 'active' : ''}`}
               onClick={toggleManageMode}
-              data-tip={isManageMode ? 'Exit manage mode' : 'Manage projects'}
+              data-tip={isManageMode ? t('webview.exitManage') : t('webview.manageProjects')}
               data-tip-pos="bottom"
             >
               <svg viewBox="0 0 16 16" fill="currentColor" width="14" height="14">
                 <path d="M8 1.5a6.5 6.5 0 100 13 6.5 6.5 0 000-13zM0 8a8 8 0 1116 0A8 8 0 010 8zm6.5-.25A.75.75 0 017.25 7h1a.75.75 0 01.75.75v2.75h.25a.75.75 0 010 1.5h-2a.75.75 0 010-1.5h.25v-2h-.25a.75.75 0 01-.75-.75zM8 6a1 1 0 100-2 1 1 0 000 2z" />
               </svg>
-              {isManageMode ? 'Done' : 'Manage'}
+              {isManageMode ? t('webview.done') : t('webview.manageMode')}
             </button>
           </div>
           {isManageMode && (
@@ -531,12 +535,14 @@ export default function App() {
                   className="batch-action-btn"
                   onClick={() => selectAllProjects(filteredProjects.map((p) => p.id))}
                 >
-                  Select All
+                  {t('webview.selectAll')}
                 </button>
                 <button className="batch-action-btn" onClick={deselectAllProjects}>
-                  Deselect All
+                  {t('webview.deselectAll')}
                 </button>
-                <span className="batch-selected-badge">{selectedProjectIds.size} selected</span>
+                <span className="batch-selected-badge">
+                  {t('webview.selected', selectedProjectIds.size)}
+                </span>
               </div>
               <div className="batch-action-right">
                 <button
@@ -544,7 +550,7 @@ export default function App() {
                   onClick={handleBatchDeleteProjects}
                   disabled={selectedProjectIds.size === 0}
                 >
-                  Delete Selected
+                  {t('webview.deleteSelected')}
                 </button>
               </div>
             </div>
@@ -568,7 +574,7 @@ export default function App() {
               viewMode={viewMode}
               isManageMode={isManageMode}
               selectedProjectIds={selectedProjectIds}
-              currentWorkspacePath={useProjectStore.getState().currentWorkspacePath}
+              currentWorkspacePath={currentWorkspacePath}
               onToggleProjectSelection={toggleProjectSelection}
               onOpenProject={handleOpenProject}
               onOpenInNewWindow={handleOpenInNewWindow}
@@ -583,13 +589,13 @@ export default function App() {
         </div>
         <div className="app-footer">
           <span className="footer-info">
-            {projects.length} project{projects.length !== 1 ? 's' : ''}
+            {t('webview.projectCount', projects.length, projects.length !== 1 ? 's' : '')}
           </span>
           <div className="footer-settings-wrapper">
             <button
               className="footer-settings-btn"
               onClick={() => setShowSettingsPanel(!showSettingsPanel)}
-              data-tip="Settings & Info"
+              data-tip={t('webview.settingsInfo')}
               data-tip-pos="left"
             >
               <svg viewBox="0 0 16 16" fill="currentColor">
@@ -611,13 +617,11 @@ export default function App() {
                 </div>
                 <div className="settings-panel-body">
                   <div className="settings-item">
-                    <span className="settings-label">Version</span>
-                    <span className="settings-value">
-                      {useProjectStore.getState().version || '—'}
-                    </span>
+                    <span className="settings-label">{t('webview.settings.version')}</span>
+                    <span className="settings-value">{version || '—'}</span>
                   </div>
                   <div className="settings-item">
-                    <span className="settings-label">GitHub</span>
+                    <span className="settings-label">{t('webview.settings.github')}</span>
                     <a
                       className="settings-link"
                       href="#"
@@ -641,7 +645,7 @@ export default function App() {
                     </a>
                   </div>
                   <div className="settings-item">
-                    <span className="settings-label">Get Started</span>
+                    <span className="settings-label">{t('webview.settings.getStarted')}</span>
                     <a
                       className="settings-link"
                       href="#"
@@ -652,11 +656,11 @@ export default function App() {
                         });
                       }}
                     >
-                      Documentation
+                      {t('webview.settings.documentation')}
                     </a>
                   </div>
                   <div className="settings-item">
-                    <span className="settings-label">Report Issue</span>
+                    <span className="settings-label">{t('webview.settings.reportIssue')}</span>
                     <a
                       className="settings-link"
                       href="#"
@@ -667,11 +671,11 @@ export default function App() {
                         });
                       }}
                     >
-                      Open GitHub Issue
+                      {t('webview.settings.openIssue')}
                     </a>
                   </div>
                   <div className="settings-item">
-                    <span className="settings-label">Feedback</span>
+                    <span className="settings-label">{t('webview.settings.feedback')}</span>
                     <a
                       className="settings-link"
                       href="#"

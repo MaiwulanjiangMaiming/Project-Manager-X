@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, memo } from 'react';
 import { Project, Tag, TAG_COLORS } from '../../types';
+import { useT } from '../hooks/useT';
 
 interface TagFilterProps {
   tags: Tag[];
@@ -28,6 +29,7 @@ function TagFilter({
   onDropProject,
   onRemoveProjectFromTag,
 }: TagFilterProps) {
+  const t = useT();
   const [showAddForm, setShowAddForm] = useState(false);
   const [newTagName, setNewTagName] = useState('');
   const [selectedColor, setSelectedColor] = useState(TAG_COLORS[0]);
@@ -163,7 +165,7 @@ function TagFilter({
           className={`tag-btn ${selectedTag === null ? 'active' : ''}`}
           onClick={() => onSelectTag(null)}
         >
-          All
+          {t('webview.tag.all')}
         </button>
         {tags.map((tag) => (
           <div
@@ -177,9 +179,9 @@ function TagFilter({
             data-tip={
               dragOverTag === tag.id
                 ? dragOverAction === 'remove'
-                  ? `Remove from "${tag.name}"`
-                  : `Add to "${tag.name}"`
-                : `Drop project here to tag as "${tag.name}"`
+                  ? t('webview.tag.dropRemoveHint', tag.name)
+                  : t('webview.tag.dropAddHint', tag.name)
+                : t('webview.tag.dropAdd', tag.name)
             }
           >
             {editingTagId === tag.id ? (
@@ -223,10 +225,10 @@ function TagFilter({
                 )}
                 <div className="tag-form-actions">
                   <button className="btn-primary" onClick={saveEditTag}>
-                    Save
+                    {t('webview.tag.save')}
                   </button>
                   <button className="btn-secondary" onClick={cancelEditTag}>
-                    Cancel
+                    {t('webview.tag.cancel')}
                   </button>
                 </div>
               </div>
@@ -248,7 +250,7 @@ function TagFilter({
                       e.stopPropagation();
                       setMenuTagId(menuTagId === tag.id ? null : tag.id);
                     }}
-                    data-tip={`Options for "${tag.name}"`}
+                    data-tip={t('webview.tag.optionsTip', tag.name)}
                   >
                     <svg viewBox="0 0 16 16" fill="currentColor">
                       <path d="M8 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm0 3a1 1 0 1 0 0-2 1 1 0 0 0 0 2zm0-6a1 1 0 1 0 0-2 1 1 0 0 0 0 2z" />
@@ -257,7 +259,9 @@ function TagFilter({
                 </button>
                 {dragOverTag === tag.id && (
                   <span className={`tag-drop-hint ${dragOverAction}`}>
-                    {dragOverAction === 'remove' ? '✕ Remove' : '✓ Add'}
+                    {dragOverAction === 'remove'
+                      ? t('webview.tag.removeHint')
+                      : t('webview.tag.addHint')}
                   </span>
                 )}
                 {menuTagId === tag.id && (
@@ -272,7 +276,7 @@ function TagFilter({
                       <svg viewBox="0 0 16 16" fill="currentColor">
                         <path d="M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168l10-10zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207 11.207 2.5zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293l6.5-6.5zm-9.761 5.175-.106.106-1.528 3.821 3.821-1.528.106-.106A.5.5 0 0 1 5 12.5V12h-.5a.5.5 0 0 1-.5-.5V11h-.5a.5.5 0 0 1-.468-.325z" />
                       </svg>
-                      Edit
+                      {t('webview.tag.edit')}
                     </button>
                     <button
                       className="tag-menu-item danger"
@@ -289,7 +293,7 @@ function TagFilter({
                           d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1v1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4H4.118zM2.5 3V2h11v1h-11z"
                         />
                       </svg>
-                      Delete
+                      {t('webview.tag.delete')}
                     </button>
                   </div>
                 )}
@@ -300,9 +304,9 @@ function TagFilter({
         <button
           className="tag-btn add-tag"
           onClick={() => setShowAddForm(!showAddForm)}
-          data-tip="Add new tag"
+          data-tip={t('webview.tag.addNewTip')}
         >
-          + Tag
+          {t('webview.tag.addNew')}
         </button>
       </div>
 
@@ -311,7 +315,7 @@ function TagFilter({
           <input
             type="text"
             className="tag-input"
-            placeholder="Tag name"
+            placeholder={t('webview.tag.tagName')}
             value={newTagName}
             onChange={(e) => setNewTagName(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && handleAddTag()}
@@ -333,7 +337,7 @@ function TagFilter({
             <button
               className={`color-option custom ${showCustomColor ? 'selected' : ''}`}
               onClick={() => setShowCustomColor(!showCustomColor)}
-              data-tip="Custom color"
+              data-tip={t('webview.tag.customColor')}
             >
               +
             </button>
@@ -349,16 +353,16 @@ function TagFilter({
                 maxLength={7}
               />
               {customColor && !isValidColor(customColor) && (
-                <span className="color-error">Invalid color format</span>
+                <span className="color-error">{t('webview.tag.invalidColor')}</span>
               )}
             </div>
           )}
           <div className="tag-form-actions">
             <button className="btn-primary" onClick={handleAddTag}>
-              Add
+              {t('webview.tag.add')}
             </button>
             <button className="btn-secondary" onClick={() => setShowAddForm(false)}>
-              Cancel
+              {t('webview.tag.cancel')}
             </button>
           </div>
         </div>

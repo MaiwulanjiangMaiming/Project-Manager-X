@@ -6,7 +6,6 @@
 
 import * as vscode from 'vscode';
 import * as fs from 'fs';
-import * as crypto from 'crypto';
 import { Container } from './core/container';
 import { getMessageHandler } from './core/messageHandlers';
 import { registerAllCommands } from './commands';
@@ -19,7 +18,7 @@ import {
   StorageData,
 } from './types';
 import { RpcError } from './webview/rpc/RpcError';
-import { initI18n, getLocale, getTranslations } from './core/i18n';
+import { initI18n, getLocale, getTranslations, t } from './core/i18n';
 
 interface RpcSuccessResponse {
   _rpcSuccess: true;
@@ -195,8 +194,6 @@ export async function activate(context: vscode.ExtensionContext) {
 }
 
 class ProjectManagerWebviewProvider implements vscode.WebviewViewProvider {
-  private view?: vscode.WebviewView;
-
   constructor(
     private readonly extensionUri: vscode.Uri,
     private readonly container: Container,
@@ -208,7 +205,6 @@ class ProjectManagerWebviewProvider implements vscode.WebviewViewProvider {
     _context: vscode.WebviewViewResolveContext,
     _token: vscode.CancellationToken
   ) {
-    this.view = webviewView;
     messageQueue.setView(webviewView);
 
     webviewView.webview.options = {
@@ -429,7 +425,11 @@ class ProjectManagerWebviewProvider implements vscode.WebviewViewProvider {
 }
 
 function getNonce(): string {
-  return crypto.randomBytes(16).toString('base64');
+  const bytes = new Uint8Array(16);
+  // Use the global crypto API available in Node 19+ and modern runtimes
+  // instead of importing the heavier Node `crypto` module.
+  globalThis.crypto.getRandomValues(bytes);
+  return Buffer.from(bytes).toString('base64');
 }
 
 async function runAutoDetectIfEnabled(
@@ -451,16 +451,16 @@ async function runAutoDetectIfEnabled(
     if (newProjects.length === 0) return;
 
     const add = await vscode.window.showInformationMessage(
-      `Project Manager X found ${newProjects.length} new project${newProjects.length !== 1 ? 's' : ''}. Add them?`,
-      'Add All',
-      'Review',
-      'Ignore'
+      t('detect.foundNew', newProjects.length, newProjects.length !== 1 ? 's' : ''),
+      t('command.addAll'),
+      t('command.review'),
+      t('command.ignore')
     );
 
-    if (add === 'Ignore' || !add) return;
+    if (add === t('command.ignore') || !add) return;
 
     let projectsToAdd = newProjects;
-    if (add === 'Review') {
+    if (add === t('command.review')) {
       const items = newProjects.map((p) => ({
         label: `$(repo) ${p.name}`,
         description: p.path,
@@ -469,7 +469,7 @@ async function runAutoDetectIfEnabled(
       }));
       const selected = await vscode.window.showQuickPick(items, {
         canPickMany: true,
-        placeHolder: `Select projects to add (${newProjects.length} found)`,
+        placeHolder: t('detect.selectProjects', newProjects.length),
       });
       if (!selected || selected.length === 0) return;
       projectsToAdd = selected.map((s) => s.project);
@@ -479,7 +479,7 @@ async function runAutoDetectIfEnabled(
     await container.projectManager.getStorage().saveProjects(allProjects);
     provider.refresh();
     vscode.window.showInformationMessage(
-      `Added ${projectsToAdd.length} project${projectsToAdd.length !== 1 ? 's' : ''}`
+      t('detect.added', projectsToAdd.length, projectsToAdd.length !== 1 ? 's' : '')
     );
   } catch {
     // Auto-detect is best-effort; don't block activation on failure.

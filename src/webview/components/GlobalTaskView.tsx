@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Task,
   Project,
@@ -9,8 +9,26 @@ import {
   PRIORITY_COLORS,
   LIFECYCLE_COLORS,
 } from '../../types';
+import { useT } from '../hooks/useT';
 
 const PRIORITY_ORDER: TaskPriority[] = ['critical', 'high', 'medium', 'low'];
+
+const PRIORITY_LABEL_KEYS: Record<TaskPriority, string> = {
+  critical: 'webview.critical',
+  high: 'webview.high',
+  medium: 'webview.medium',
+  low: 'webview.low',
+};
+
+const STATUS_LABEL_KEYS: Record<TaskStatus, string> = {
+  backlog: 'webview.backlog',
+  todo: 'webview.todo',
+  in_progress: 'webview.inProgress',
+  review: 'webview.review',
+  done: 'webview.done',
+  blocked: 'webview.blocked',
+  cancelled: 'webview.cancelled',
+};
 
 const ALL_STATUSES: TaskStatus[] = [
   'backlog',
@@ -60,6 +78,7 @@ export default function GlobalTaskView({
   onBatchDeleteTasks,
   onBatchUpdateTaskStatus,
 }: GlobalTaskViewProps) {
+  const t = useT();
   const [activeFilter, setActiveFilter] = useState<FilterMode>('all');
   const [statusDropdownTaskId, setStatusDropdownTaskId] = useState<string | null>(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -70,6 +89,14 @@ export default function GlobalTaskView({
   const [isSelectMode, setIsSelectMode] = useState(false);
   const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(new Set());
   const [batchStatusDropdownOpen, setBatchStatusDropdownOpen] = useState(false);
+
+  useEffect(() => {
+    setNewProjectId((prev) => {
+      if (projects.length === 0) return '';
+      if (prev && projects.some((p) => p.id === prev)) return prev;
+      return projects[0].id;
+    });
+  }, [projects]);
 
   const projectMap = useMemo(() => {
     const map = new Map<string, Project>();
@@ -128,10 +155,10 @@ export default function GlobalTaskView({
     const now = new Date();
     const diff = date.getTime() - now.getTime();
     const days = Math.ceil(diff / (1000 * 60 * 60 * 24));
-    if (days < 0) return `${Math.abs(days)}d overdue`;
-    if (days === 0) return 'Due today';
-    if (days === 1) return 'Due tomorrow';
-    if (days <= 7) return `Due in ${days}d`;
+    if (days < 0) return t('webview.global.overdue', Math.abs(days));
+    if (days === 0) return t('webview.global.dueToday');
+    if (days === 1) return t('webview.global.dueTomorrow');
+    if (days <= 7) return t('webview.global.dueIn', days);
     return date.toLocaleDateString();
   };
 
@@ -188,29 +215,33 @@ export default function GlobalTaskView({
     <div className="global-task-view">
       <div className="detail-header">
         <div className="detail-header-top">
-          <button className="back-btn" onClick={onBack} data-tip="Back to projects">
+          <button
+            className="back-btn"
+            onClick={onBack}
+            data-tip={t('webview.detail.backToProjects')}
+          >
             <svg viewBox="0 0 16 16" fill="currentColor">
               <path d="M7.78 12.53a.75.75 0 01-1.06 0L2.47 8.28a.75.75 0 010-1.06l4.25-4.25a.75.75 0 011.06 1.06L4.81 7h7.44a.75.75 0 010 1.5H4.81l2.97 2.97a.75.75 0 010 1.06z" />
             </svg>
           </button>
           <div className="detail-title">
-            <h3>All Tasks</h3>
+            <h3>{t('webview.global.allTasks')}</h3>
           </div>
           <div className="detail-header-actions">
             <button
               className={`manage-toggle-btn ${isSelectMode ? 'active' : ''}`}
               onClick={toggleSelectMode}
-              data-tip={isSelectMode ? 'Exit manage mode' : 'Manage tasks'}
+              data-tip={isSelectMode ? t('webview.task.exitManage') : t('webview.task.manageTasks')}
             >
               <svg viewBox="0 0 16 16" fill="currentColor">
                 <path d="M8 1.5a6.5 6.5 0 100 13 6.5 6.5 0 000-13zM0 8a8 8 0 1116 0A8 8 0 010 8zm6.5-.25A.75.75 0 017.25 7h1a.75.75 0 01.75.75v2.75h.25a.75.75 0 010 1.5h-2a.75.75 0 010-1.5h.25v-2h-.25a.75.75 0 01-.75-.75zM8 6a1 1 0 100-2 1 1 0 000 2z" />
               </svg>
-              {isSelectMode ? 'Done' : 'Manage'}
+              {isSelectMode ? t('webview.task.doneBtn') : t('webview.task.manageBtn')}
             </button>
             <button
               className="open-project-btn"
               onClick={() => setShowCreateForm(!showCreateForm)}
-              data-tip="Create task"
+              data-tip={t('webview.global.createTaskTip')}
             >
               <svg viewBox="0 0 16 16" fill="currentColor">
                 <path d="M8 2a.75.75 0 01.75.75v4.5h4.5a.75.75 0 010 1.5h-4.5v4.5a.75.75 0 01-1.5 0v-4.5h-4.5a.75.75 0 010-1.5h4.5v-4.5A.75.75 0 018 2z" />
@@ -220,7 +251,7 @@ export default function GlobalTaskView({
         </div>
         <div className="detail-header-bottom">
           <span className="detail-path">
-            {filteredTasks.length} tasks across {projects.length} projects
+            {t('webview.global.tasksAcross', filteredTasks.length, projects.length)}
           </span>
         </div>
       </div>
@@ -228,17 +259,23 @@ export default function GlobalTaskView({
       {isSelectMode && (
         <div className="batch-action-bar">
           <div className="batch-action-left">
-            <button className="batch-action-btn" onClick={selectAll} data-tip="Select all tasks">
-              Select All
+            <button
+              className="batch-action-btn"
+              onClick={selectAll}
+              data-tip={t('webview.task.selectAllTasksTip')}
+            >
+              {t('webview.task.selectAll')}
             </button>
             <button
               className="batch-action-btn"
               onClick={deselectAll}
-              data-tip="Deselect all tasks"
+              data-tip={t('webview.task.deselectAllTasksTip')}
             >
-              Deselect All
+              {t('webview.task.deselectAll')}
             </button>
-            <span className="batch-selected-badge">{selectedTaskIds.size} selected</span>
+            <span className="batch-selected-badge">
+              {t('webview.task.selected', selectedTaskIds.size)}
+            </span>
           </div>
           <div className="batch-action-right">
             <div className="batch-status-dropdown-wrapper">
@@ -246,9 +283,9 @@ export default function GlobalTaskView({
                 className="batch-action-btn batch-status-btn"
                 onClick={() => setBatchStatusDropdownOpen((prev) => !prev)}
                 disabled={selectedTaskIds.size === 0}
-                data-tip="Set status for selected tasks"
+                data-tip={t('webview.task.setStatusTip')}
               >
-                Set Status
+                {t('webview.task.setStatus')}
               </button>
               {batchStatusDropdownOpen && selectedTaskIds.size > 0 && (
                 <div className="batch-status-dropdown">
@@ -260,7 +297,7 @@ export default function GlobalTaskView({
                       onClick={() => handleBatchStatusChange(s)}
                     >
                       <span className="group-dot" style={{ backgroundColor: STATUS_COLORS[s] }} />
-                      {s.replace('_', ' ')}
+                      {t(STATUS_LABEL_KEYS[s])}
                     </button>
                   ))}
                 </div>
@@ -270,9 +307,9 @@ export default function GlobalTaskView({
               className="batch-action-btn batch-delete-btn"
               onClick={handleBatchDelete}
               disabled={selectedTaskIds.size === 0}
-              data-tip="Delete selected tasks"
+              data-tip={t('webview.task.deleteSelectedTip')}
             >
-              Delete Selected
+              {t('webview.deleteSelected')}
             </button>
           </div>
         </div>
@@ -295,7 +332,7 @@ export default function GlobalTaskView({
             <input
               type="text"
               className="todo-input"
-              placeholder="Task title..."
+              placeholder={t('webview.titlePlaceholder')}
               value={newTitle}
               onChange={(e) => setNewTitle(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleCreateTask()}
@@ -336,7 +373,7 @@ export default function GlobalTaskView({
               ))}
             </select>
             <button className="btn-primary" onClick={handleCreateTask}>
-              Create
+              {t('webview.task.create')}
             </button>
             <button
               className="btn-secondary"
@@ -345,7 +382,7 @@ export default function GlobalTaskView({
                 setNewTitle('');
               }}
             >
-              Cancel
+              {t('webview.detail.cancel')}
             </button>
           </div>
         </div>
@@ -353,10 +390,10 @@ export default function GlobalTaskView({
 
       <div className="global-task-filters">
         {[
-          { key: 'all' as FilterMode, label: 'All' },
-          { key: 'today' as FilterMode, label: 'Today Due' },
-          { key: 'blocked' as FilterMode, label: 'Blocked' },
-          { key: 'in_progress' as FilterMode, label: 'In Progress' },
+          { key: 'all' as FilterMode, label: t('webview.global.filterAll') },
+          { key: 'today' as FilterMode, label: t('webview.global.filterToday') },
+          { key: 'blocked' as FilterMode, label: t('webview.global.filterBlocked') },
+          { key: 'in_progress' as FilterMode, label: t('webview.global.filterInProgress') },
         ].map((f) => (
           <button
             key={f.key}
@@ -371,7 +408,7 @@ export default function GlobalTaskView({
       <div className="global-task-content">
         {filteredTasks.length === 0 ? (
           <div className="empty-section">
-            <p>No tasks match the current filter.</p>
+            <p>{t('webview.global.noTasksFilter')}</p>
           </div>
         ) : (
           PRIORITY_ORDER.map((priority) => {
@@ -384,10 +421,14 @@ export default function GlobalTaskView({
                     className="group-dot"
                     style={{ backgroundColor: PRIORITY_COLORS[priority] }}
                   />
-                  {priority.charAt(0).toUpperCase() + priority.slice(1)}
+                  {t(PRIORITY_LABEL_KEYS[priority])}
                   <span
                     className="group-count"
-                    data-tip={`${group.length} task${group.length !== 1 ? 's' : ''}`}
+                    data-tip={t(
+                      'webview.task.countTip',
+                      group.length,
+                      group.length !== 1 ? 's' : ''
+                    )}
                   >
                     {group.length}
                   </span>
@@ -436,7 +477,7 @@ export default function GlobalTaskView({
                                 color: project ? LIFECYCLE_COLORS[project.lifecycle] : '#858585',
                               }}
                             >
-                              {project?.name ?? 'Unknown'}
+                              {project?.name ?? t('webview.global.unknown')}
                             </span>
                             <span className="global-task-title">{task.title}</span>
                           </div>
@@ -470,9 +511,12 @@ export default function GlobalTaskView({
                               e.stopPropagation();
                               setStatusDropdownTaskId(dropdownOpen ? null : task.id);
                             }}
-                            data-tip={`Change status (current: ${task.status.replace('_', ' ')})`}
+                            data-tip={t(
+                              'webview.task.changeStatusTip',
+                              t(STATUS_LABEL_KEYS[task.status])
+                            )}
                           >
-                            {task.status.replace('_', ' ')}
+                            {t(STATUS_LABEL_KEYS[task.status])}
                           </button>
                           {dropdownOpen && (
                             <div className="global-task-status-dropdown">
@@ -490,7 +534,7 @@ export default function GlobalTaskView({
                                     className="group-dot"
                                     style={{ backgroundColor: STATUS_COLORS[s] }}
                                   />
-                                  {s.replace('_', ' ')}
+                                  {t(STATUS_LABEL_KEYS[s])}
                                 </button>
                               ))}
                             </div>
@@ -502,7 +546,7 @@ export default function GlobalTaskView({
                             e.stopPropagation();
                             onDeleteTask(task.id);
                           }}
-                          data-tip="Delete task"
+                          data-tip={t('webview.global.deleteTaskTip')}
                         >
                           <svg viewBox="0 0 16 16" fill="currentColor">
                             <path d="M4.646 4.646a.5.5 0 01.708 0L8 7.293l2.646-2.647a.5.5 0 01.708.708L8.707 8l2.647 2.646a.5.5 0 01-.708.708L8 8.707l-2.646 2.647a.5.5 0 01-.708-.708L7.293 8 4.646 5.354a.5.5 0 010-.708z" />

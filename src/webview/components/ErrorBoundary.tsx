@@ -1,5 +1,6 @@
 import React, { Component, ReactNode } from 'react';
 import { rpc } from '../rpc/webviewRPC';
+import { useProjectStore } from '../store/useProjectStore';
 
 interface Props {
   children: ReactNode;
@@ -9,6 +10,18 @@ interface Props {
 interface State {
   hasError: boolean;
   error?: Error;
+}
+
+/** Build a translator from the i18n map stored in the Zustand store. */
+function makeTranslator(): (key: string, ...args: (string | number)[]) => string {
+  const i18n = useProjectStore.getState().i18n;
+  return function t(key: string, ...args: (string | number)[]): string {
+    let template = i18n[key] ?? key;
+    for (let i = 0; i < args.length; i++) {
+      template = template.replace(`{${i}}`, String(args[i]));
+    }
+    return template;
+  };
 }
 
 export class ErrorBoundary extends Component<Props, State> {
@@ -29,12 +42,15 @@ export class ErrorBoundary extends Component<Props, State> {
 
   render() {
     if (this.state.hasError) {
+      const t = makeTranslator();
       return (
         this.props.fallback || (
           <div className="error-boundary">
-            <h3>Something went wrong</h3>
+            <h3>{t('webview.error.title')}</h3>
             <p>{this.state.error?.message}</p>
-            <button onClick={() => this.setState({ hasError: false })}>Retry</button>
+            <button onClick={() => this.setState({ hasError: false })}>
+              {t('webview.error.retry')}
+            </button>
           </div>
         )
       );

@@ -11,6 +11,7 @@ import * as os from 'os';
 import { nanoid } from 'nanoid';
 import { z } from 'zod';
 import { Storage } from './storage';
+import { t } from './i18n';
 import {
   Project,
   Task,
@@ -182,16 +183,14 @@ export class ProjectManager {
       vscode.window.withProgress(
         {
           location: vscode.ProgressLocation.Notification,
-          title: `Connecting to ${remoteLabel}...`,
+          title: t('progress.connecting', remoteLabel),
           cancellable: false,
         },
         async () => {
           try {
             await vscode.commands.executeCommand('vscode.openFolder', uri, newWindow);
           } catch (err) {
-            vscode.window.showErrorMessage(
-              `Failed to open remote project "${project.name}": ${String(err)}`
-            );
+            vscode.window.showErrorMessage(t('error.openRemoteFailed', project.name, String(err)));
           }
         }
       );
@@ -205,7 +204,7 @@ export class ProjectManager {
   async saveCurrentProject(): Promise<string | undefined> {
     const workspaceFolders = vscode.workspace.workspaceFolders;
     if (!workspaceFolders || workspaceFolders.length === 0) {
-      vscode.window.showWarningMessage('No workspace folder open');
+      vscode.window.showWarningMessage(t('project.noWorkspace'));
       return;
     }
 
@@ -214,7 +213,7 @@ export class ProjectManager {
     if (workspaceFolders.length > 1) {
       const picked = await vscode.window.showQuickPick(
         [
-          { label: 'Save all workspace folders', value: 'all' },
+          { label: t('command.saveAllWorkspaceFolders'), value: 'all' },
           ...workspaceFolders.map((wf) => {
             const isRemote = wf.uri.scheme === 'vscode-remote';
             const displayPath = isRemote ? wf.uri.path : wf.uri.fsPath;
@@ -225,7 +224,7 @@ export class ProjectManager {
             };
           }),
         ],
-        { placeHolder: 'Select workspace folders to save as projects' }
+        { placeHolder: t('command.selectFolders') }
       );
       if (!picked) return;
       if (picked.value !== 'all') {
@@ -263,7 +262,7 @@ export class ProjectManager {
     }
 
     if (newProjects.length === 0) {
-      vscode.window.showInformationMessage('Selected workspace folder(s) already saved');
+      vscode.window.showInformationMessage(t('project.alreadySaved'));
       return;
     }
 
@@ -952,7 +951,7 @@ export class ProjectManager {
       canSelectFolders: true,
       canSelectMany: false,
       defaultUri,
-      openLabel: 'Select Folder to Scan',
+      openLabel: t('detect.selectFolder'),
     });
 
     if (!result || result.length === 0) return;
@@ -964,7 +963,7 @@ export class ProjectManager {
     const detected = await vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Notification,
-        title: `Scanning ${path.basename(folderPath)}...`,
+        title: t('progress.scanning', path.basename(folderPath)),
         cancellable: false,
       },
       async () => {
@@ -978,7 +977,7 @@ export class ProjectManager {
     );
 
     if (detected.length === 0) {
-      vscode.window.showInformationMessage('No Git repositories found in selected folder');
+      vscode.window.showInformationMessage(t('detect.noGitRepos'));
       return;
     }
 
@@ -986,7 +985,7 @@ export class ProjectManager {
     const newDetected = detected.filter((d) => !existing.some((e) => e.path === d.path));
 
     if (newDetected.length === 0) {
-      vscode.window.showInformationMessage('All detected projects are already saved');
+      vscode.window.showInformationMessage(t('detect.allSaved'));
       return;
     }
 
@@ -999,7 +998,7 @@ export class ProjectManager {
 
     const selected = await vscode.window.showQuickPick(items, {
       canPickMany: true,
-      placeHolder: `Select projects to add (${newDetected.length} found)`,
+      placeHolder: t('detect.selectProjects', newDetected.length),
     });
 
     if (!selected || selected.length === 0) return;
@@ -1009,7 +1008,7 @@ export class ProjectManager {
     await this.storage.saveProjects(allProjects);
 
     vscode.window.showInformationMessage(
-      `Added ${projectsToAdd.length} project${projectsToAdd.length !== 1 ? 's' : ''}`
+      t('detect.added', projectsToAdd.length, projectsToAdd.length !== 1 ? 's' : '')
     );
   }
 
@@ -1231,7 +1230,7 @@ export class ProjectManager {
     } else if (foundSources.length > 1) {
       const picked = await vscode.window.showQuickPick(
         foundSources.map((s) => ({ label: s.name, description: s.path, path: s.path })),
-        { placeHolder: 'Select IDE to import from' }
+        { placeHolder: t('import.selectIde') }
       );
       if (picked) {
         foundPath = picked.path;
@@ -1247,7 +1246,7 @@ export class ProjectManager {
         canSelectMany: false,
         defaultUri: vscode.Uri.file(home),
         filters: { JSON: ['json'] },
-        openLabel: 'Select projects.json',
+        openLabel: t('import.selectFile'),
       });
 
       if (result && result.length > 0) {
@@ -1257,7 +1256,7 @@ export class ProjectManager {
     }
 
     if (!foundPath) {
-      vscode.window.showWarningMessage('Could not find Project Manager data file');
+      vscode.window.showWarningMessage(t('import.dataNotFound'));
       return;
     }
 
@@ -1266,7 +1265,7 @@ export class ProjectManager {
       const data = JSON.parse(content);
 
       if (!Array.isArray(data)) {
-        vscode.window.showErrorMessage('Invalid Project Manager data format');
+        vscode.window.showErrorMessage(t('import.invalidFormat'));
         return;
       }
 
@@ -1416,7 +1415,7 @@ export class ProjectManager {
       }
 
       if (candidates.length === 0) {
-        vscode.window.showInformationMessage('No new projects to import');
+        vscode.window.showInformationMessage(t('import.noNewProjects'));
         return;
       }
 
@@ -1429,7 +1428,7 @@ export class ProjectManager {
 
       const selected = await vscode.window.showQuickPick(items, {
         canPickMany: true,
-        placeHolder: `Select projects to import from ${sourceName} (${candidates.length} found)`,
+        placeHolder: t('import.selectPlaceholder', sourceName || 'Custom', candidates.length),
       });
 
       if (!selected || selected.length === 0) return;
@@ -1437,13 +1436,18 @@ export class ProjectManager {
       const imported = selected.map((s) => s.project);
       const allProjects = [...existing, ...imported];
       await this.storage.saveProjects(allProjects);
-      let msg = `Imported ${imported.length} project${imported.length !== 1 ? 's' : ''} from ${sourceName}`;
+      let msg = t(
+        'import.success',
+        imported.length,
+        imported.length !== 1 ? 's' : '',
+        sourceName || 'Custom'
+      );
       if (skippedCount > 0) {
-        msg += ` (${skippedCount} skipped due to invalid data)`;
+        msg += t('import.skipped', skippedCount);
       }
       vscode.window.showInformationMessage(msg);
     } catch (error) {
-      vscode.window.showErrorMessage(`Failed to import: ${error}`);
+      vscode.window.showErrorMessage(t('import.failed', String(error)));
     }
   }
 

@@ -59,6 +59,14 @@ const STORAGE_KEY = 'projectManagerPro';
 const PROJECTS_FILE = 'projects.json';
 const METADATA_FILE = 'metadata.json';
 
+const RemoteSchema = z
+  .object({
+    type: z.enum(['ssh', 'docker', 'wsl', 'devcontainer', 'codespaces']),
+    host: z.string().optional(),
+    container: z.string().optional(),
+  })
+  .optional();
+
 const ProjectSchema = z.object({
   id: z.string(),
   name: z.string(),
@@ -70,7 +78,7 @@ const ProjectSchema = z.object({
   type: z.string().default('any'),
   lifecycle: z.string().default('active'),
   lifecycleOverride: z.string().optional(),
-  remote: z.any().optional(),
+  remote: RemoteSchema,
   health: z.any().optional(),
 });
 

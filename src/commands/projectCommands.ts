@@ -4,6 +4,7 @@ import * as path from 'path';
 import { Container } from '../core/container';
 import { Project } from '../types';
 import { formatLastOpened } from '../utils/dateUtils';
+import { t } from '../core/i18n';
 
 export function registerProjectCommands(
   ctx: vscode.ExtensionContext,
@@ -40,7 +41,7 @@ export function registerProjectCommands(
     vscode.commands.registerCommand('projectManagerPro.quickSwitch', async () => {
       const projects = container.projectManager.getProjects();
       if (projects.length === 0) {
-        vscode.window.showInformationMessage('No projects saved yet');
+        vscode.window.showInformationMessage(t('project.noProjectsSaved'));
         return;
       }
 
@@ -82,26 +83,36 @@ export function registerProjectCommands(
         return bTime - aTime;
       });
 
+      const isRemoteProject = (p: Project) =>
+        !!p.remote || ['ssh', 'docker', 'wsl', 'devcontainer', 'codespaces'].includes(p.type);
+
       const items = await Promise.all(
         sortedProjects.map(async (p) => {
           const pendingTasks = tasks.filter(
             (t) => t.projectId === p.id && t.status !== 'done' && t.status !== 'cancelled'
           ).length;
-          const branch = await getGitBranch(p.path);
+          const remote = isRemoteProject(p);
+          const branch = remote ? undefined : await getGitBranch(p.path);
           const lastOpened = formatLastOpened(p.lastOpened);
 
-          // 构建 description: Git 分支 + 待办任务数
+          // 构建 description: 远程标识 + Git 分支 + 待办任务数
           const descParts: string[] = [];
+          if (remote) {
+            const remoteType = p.remote?.type || p.type;
+            const remoteHost = p.remote?.host || p.remote?.container || '';
+            descParts.push(`$(remote) ${remoteType}${remoteHost ? `:${remoteHost}` : ''}`);
+          }
           if (branch) descParts.push(`$(git-branch) ${branch}`);
-          if (pendingTasks > 0) descParts.push(`$(check) ${pendingTasks} pending`);
+          if (pendingTasks > 0)
+            descParts.push(`$(check) ${t('quickswitch.pending', pendingTasks)}`);
           const description = descParts.join('  ') || p.type;
 
           // detail: 路径 + 最后打开时间
           const detailParts: string[] = [p.path];
-          if (lastOpened) detailParts.push(`Last opened: ${lastOpened}`);
+          if (lastOpened) detailParts.push(t('quickswitch.lastOpened', lastOpened));
 
           return {
-            label: `$(folder) ${p.name}`,
+            label: `${remote ? '$(remote)' : '$(folder)'} ${p.name}`,
             description,
             detail: detailParts.join('  \u2022  '),
             project: p,
@@ -110,7 +121,7 @@ export function registerProjectCommands(
       );
 
       const selected = await vscode.window.showQuickPick(items, {
-        placeHolder: 'Quick switch to project...',
+        placeHolder: t('command.quickSwitchPlaceholder'),
         matchOnDescription: true,
         matchOnDetail: true,
       });
@@ -123,7 +134,7 @@ export function registerProjectCommands(
     vscode.commands.registerCommand('projectManagerPro.exportProjects', async () => {
       const projects = container.projectManager.getProjects();
       if (projects.length === 0) {
-        vscode.window.showInformationMessage('No projects to export');
+        vscode.window.showInformationMessage(t('project.noProjectsExport'));
         return;
       }
 
@@ -134,7 +145,7 @@ export function registerProjectCommands(
           { label: 'JSON', description: '.json', value: 'json' as const },
           { label: 'CSV', description: '.csv', value: 'csv' as const },
         ],
-        { placeHolder: 'Select export format' }
+        { placeHolder: t('command.exportFormat') }
       );
 
       if (!format) return;
@@ -230,7 +241,7 @@ export function registerProjectCommands(
 
       if (uri) {
         await fs.promises.writeFile(uri.fsPath, content, 'utf-8');
-        vscode.window.showInformationMessage(`Projects exported to ${uri.fsPath}`);
+        vscode.window.showInformationMessage(t('project.exportedTo', uri.fsPath));
       }
     }),
   ];

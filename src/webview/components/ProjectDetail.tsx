@@ -13,9 +13,9 @@ import {
   STATUS_COLORS,
   PRIORITY_COLORS,
   LIFECYCLE_COLORS,
-  LIFECYCLE_LABELS,
   PROJECT_ICONS,
 } from '../../types';
+import { useT } from '../hooks/useT';
 
 type DetailTab = 'overview' | 'tasks' | 'milestones' | 'changelog' | 'notes';
 
@@ -38,6 +38,48 @@ const ALL_CATEGORIES: TaskCategory[] = [
   'experiment',
 ];
 const ALL_PRIORITIES: TaskPriority[] = ['critical', 'high', 'medium', 'low'];
+
+const STATUS_LABEL_KEYS: Record<TaskStatus, string> = {
+  backlog: 'webview.backlog',
+  todo: 'webview.todo',
+  in_progress: 'webview.inProgress',
+  review: 'webview.review',
+  done: 'webview.done',
+  blocked: 'webview.blocked',
+  cancelled: 'webview.cancelled',
+};
+
+const PRIORITY_LABEL_KEYS: Record<TaskPriority, string> = {
+  critical: 'webview.critical',
+  high: 'webview.high',
+  medium: 'webview.medium',
+  low: 'webview.low',
+};
+
+const CATEGORY_LABEL_KEYS: Record<TaskCategory, string> = {
+  bug: 'webview.category.bug',
+  feature: 'webview.category.feature',
+  refactor: 'webview.category.refactor',
+  docs: 'webview.category.docs',
+  research: 'webview.category.research',
+  chore: 'webview.category.chore',
+  experiment: 'webview.category.experiment',
+};
+
+const LIFECYCLE_LABEL_KEYS: Record<string, string> = {
+  idea: 'webview.lifecycle.idea',
+  planning: 'webview.lifecycle.planning',
+  active: 'webview.lifecycle.active',
+  maintenance: 'webview.lifecycle.maintenance',
+  archived: 'webview.lifecycle.archived',
+};
+
+const MILESTONE_STATUS_LABEL_KEYS: Record<string, string> = {
+  upcoming: 'webview.milestone.status.upcoming',
+  in_progress: 'webview.milestone.status.in_progress',
+  completed: 'webview.milestone.status.completed',
+  overdue: 'webview.milestone.status.overdue',
+};
 
 interface ProjectDetailProps {
   project: Project;
@@ -92,8 +134,8 @@ export default function ProjectDetail({
   onBatchDeleteTasks,
   onBatchUpdateTaskStatus,
   onCreateMilestone,
-  onUpdateMilestone: _onUpdateMilestone,
   onDeleteMilestone,
+  onUpdateMilestone,
   onCreateChangelog,
   onDeleteChangelog,
   onCreateNote,
@@ -102,6 +144,7 @@ export default function ProjectDetail({
 }: ProjectDetailProps) {
   const [activeTab, setActiveTab] = useState<DetailTab>('overview');
   const [showLifecyclePicker, setShowLifecyclePicker] = useState(false);
+  const t = useT();
 
   const projectTasks = useMemo(
     () => tasks.filter((t) => t.projectId === project.id),
@@ -150,11 +193,11 @@ export default function ProjectDetail({
   }, [projectTasks]);
 
   const TAB_CONFIG: { key: DetailTab; label: string; count?: number }[] = [
-    { key: 'overview', label: 'Overview' },
-    { key: 'tasks', label: 'Tasks', count: projectTasks.length },
-    { key: 'milestones', label: 'Milestones', count: projectMilestones.length },
-    { key: 'changelog', label: 'Changelog', count: projectChangelog.length },
-    { key: 'notes', label: 'Notes', count: projectNotes.length },
+    { key: 'overview', label: t('webview.tab.overview') },
+    { key: 'tasks', label: t('webview.tasks'), count: projectTasks.length },
+    { key: 'milestones', label: t('webview.milestones'), count: projectMilestones.length },
+    { key: 'changelog', label: t('webview.changelog'), count: projectChangelog.length },
+    { key: 'notes', label: t('webview.notes'), count: projectNotes.length },
   ];
 
   const typeInfo = PROJECT_ICONS[project.type] || PROJECT_ICONS.any;
@@ -164,7 +207,11 @@ export default function ProjectDetail({
     <div className="project-detail">
       <div className="detail-header">
         <div className="detail-header-top">
-          <button className="back-btn" onClick={onBack} data-tip="Back to projects">
+          <button
+            className="back-btn"
+            onClick={onBack}
+            data-tip={t('webview.detail.backToProjects')}
+          >
             <svg viewBox="0 0 16 16" fill="currentColor">
               <path d="M7.78 12.53a.75.75 0 01-1.06 0L2.47 8.28a.75.75 0 010-1.06l4.25-4.25a.75.75 0 011.06 1.06L4.81 7h7.44a.75.75 0 010 1.5H4.81l2.97 2.97a.75.75 0 010 1.06z" />
             </svg>
@@ -191,10 +238,12 @@ export default function ProjectDetail({
                   e.stopPropagation();
                   setShowLifecyclePicker(!showLifecyclePicker);
                 }}
-                data-tip="Click to change lifecycle"
+                data-tip={t('webview.detail.clickToChangeLifecycle')}
               >
                 <span className="lifecycle-dot" style={{ backgroundColor: lifecycleColor }} />
-                <span className="lifecycle-text">{project.lifecycle}</span>
+                <span className="lifecycle-text">
+                  {t(LIFECYCLE_LABEL_KEYS[project.lifecycle] || project.lifecycle)}
+                </span>
                 <svg viewBox="0 0 16 16" fill="currentColor" className="lifecycle-chevron">
                   <path d="M4.5 6l3.5 3.5L11.5 6" />
                 </svg>
@@ -219,7 +268,7 @@ export default function ProjectDetail({
                           className="lifecycle-dot"
                           style={{ backgroundColor: LIFECYCLE_COLORS[lc] }}
                         />
-                        {LIFECYCLE_LABELS[lc]}
+                        {t(LIFECYCLE_LABEL_KEYS[lc] || lc)}
                       </button>
                     )
                   )}
@@ -236,7 +285,7 @@ export default function ProjectDetail({
                       color: tag.color,
                       borderColor: tag.color + '55',
                     }}
-                    data-tip={`Tag: ${tag.name}`}
+                    data-tip={t('webview.detail.tagLabel', tag.name)}
                   >
                     <span className="detail-tag-dot" style={{ backgroundColor: tag.color }} />
                     {tag.name}
@@ -247,7 +296,7 @@ export default function ProjectDetail({
           <button
             className="open-project-btn"
             onClick={() => onOpenProject(project.id)}
-            data-tip="Open project"
+            data-tip={t('webview.detail.openProjectTip')}
           >
             <svg viewBox="0 0 16 16" fill="currentColor">
               <path d="M8.53 3.22a.75.75 0 00-1.06 1.06L10.19 7H2.75a.75.75 0 000 1.5h7.44l-2.97 2.97a.75.75 0 101.06 1.06l4.25-4.25a.75.75 0 000-1.06L8.53 3.22z" />
@@ -268,7 +317,7 @@ export default function ProjectDetail({
           >
             {tab.label}
             {tab.count !== undefined && (
-              <span className="tab-count" data-tip={`${tab.count} ${tab.label.toLowerCase()}`}>
+              <span className="tab-count" data-tip={String(tab.count)}>
                 {tab.count}
               </span>
             )}
@@ -305,6 +354,7 @@ export default function ProjectDetail({
             tasks={projectTasks}
             onCreateMilestone={onCreateMilestone}
             onDeleteMilestone={onDeleteMilestone}
+            onUpdateMilestone={onUpdateMilestone}
           />
         )}
         {activeTab === 'changelog' && (
@@ -346,6 +396,7 @@ function OverviewTab({
 }) {
   const [isEditingDescription, setIsEditingDescription] = useState(false);
   const [editDescriptionValue, setEditDescriptionValue] = useState('');
+  const t = useT();
   const lastActive = project.health?.lastActiveAt || project.lastOpened;
   const statusCounts = useMemo(() => {
     const counts: Partial<Record<TaskStatus, number>> = {};
@@ -360,19 +411,19 @@ function OverviewTab({
       <div className="overview-health">
         <div className="stat-card">
           <span className="stat-value">{tasks.length}</span>
-          <span className="stat-label">Total Tasks</span>
+          <span className="stat-label">{t('webview.stat.totalTasks')}</span>
         </div>
         <div className="stat-card">
           <span className="stat-value">{completionRate}%</span>
-          <span className="stat-label">Completion</span>
+          <span className="stat-label">{t('webview.stat.completion')}</span>
         </div>
         <div className="stat-card">
           <span className="stat-value">{statusCounts.in_progress || 0}</span>
-          <span className="stat-label">In Progress</span>
+          <span className="stat-label">{t('webview.stat.inProgress')}</span>
         </div>
         <div className="stat-card">
-          <span className="stat-value">{lastActive ? timeAgo(lastActive) : '—'}</span>
-          <span className="stat-label">Last Active</span>
+          <span className="stat-value">{lastActive ? timeAgo(lastActive, t) : '—'}</span>
+          <span className="stat-label">{t('webview.stat.lastActive')}</span>
         </div>
       </div>
 
@@ -387,45 +438,45 @@ function OverviewTab({
 
       {latestSnapshot && (
         <div className="snapshot-card">
-          <h4 className="snapshot-title">Latest Context</h4>
+          <h4 className="snapshot-title">{t('webview.snapshot.latestContext')}</h4>
           <div className="snapshot-fields">
             {latestSnapshot.lastThought && (
               <div className="snapshot-field">
-                <span className="snapshot-label">Last Thought</span>
+                <span className="snapshot-label">{t('webview.snapshot.lastThought')}</span>
                 <span className="snapshot-value">{latestSnapshot.lastThought}</span>
               </div>
             )}
             {latestSnapshot.nextStep && (
               <div className="snapshot-field">
-                <span className="snapshot-label">Next Step</span>
+                <span className="snapshot-label">{t('webview.snapshot.nextStep')}</span>
                 <span className="snapshot-value">{latestSnapshot.nextStep}</span>
               </div>
             )}
             {latestSnapshot.activeFile && (
               <div className="snapshot-field">
-                <span className="snapshot-label">Active File</span>
+                <span className="snapshot-label">{t('webview.snapshot.activeFile')}</span>
                 <span className="snapshot-value snapshot-file">{latestSnapshot.activeFile}</span>
               </div>
             )}
             {latestSnapshot.gitBranch && (
               <div className="snapshot-field">
-                <span className="snapshot-label">Branch</span>
+                <span className="snapshot-label">{t('webview.snapshot.branch')}</span>
                 <span className="snapshot-value">{latestSnapshot.gitBranch}</span>
               </div>
             )}
           </div>
-          <span className="snapshot-time">{timeAgo(latestSnapshot.timestamp)}</span>
+          <span className="snapshot-time">{timeAgo(latestSnapshot.timestamp, t)}</span>
         </div>
       )}
 
       <div className="overview-description">
-        <h4>Description</h4>
+        <h4>{t('webview.description')}</h4>
         {isEditingDescription ? (
           <div className="description-editor">
             <textarea
               value={editDescriptionValue}
               onChange={(e) => setEditDescriptionValue(e.target.value)}
-              placeholder="Add a description..."
+              placeholder={t('webview.detail.addDescription')}
               autoFocus
               rows={3}
             />
@@ -440,7 +491,7 @@ function OverviewTab({
                   setIsEditingDescription(false);
                 }}
               >
-                Save
+                {t('webview.detail.save')}
               </button>
               <button
                 className="btn-secondary btn-sm"
@@ -449,7 +500,7 @@ function OverviewTab({
                   setEditDescriptionValue(project.description || '');
                 }}
               >
-                Cancel
+                {t('webview.detail.cancel')}
               </button>
             </div>
           </div>
@@ -462,14 +513,16 @@ function OverviewTab({
             }}
           >
             {project.description || (
-              <span className="description-placeholder">Click to add a description...</span>
+              <span className="description-placeholder">
+                {t('webview.detail.clickToAddDescription')}
+              </span>
             )}
           </p>
         )}
       </div>
 
       <div className="overview-status-breakdown">
-        <h4>Task Breakdown</h4>
+        <h4>{t('webview.detail.taskBreakdown')}</h4>
         <div className="breakdown-bars">
           {ALL_STATUSES.map((status) => {
             const count = statusCounts[status] || 0;
@@ -478,7 +531,7 @@ function OverviewTab({
             return (
               <div key={status} className="breakdown-row">
                 <span className="breakdown-label" style={{ color: STATUS_COLORS[status] }}>
-                  {status}
+                  {t(STATUS_LABEL_KEYS[status])}
                 </span>
                 <div className="breakdown-bar-track">
                   <div
@@ -526,6 +579,7 @@ function TasksTab({
   const [isSelectMode, setIsSelectMode] = useState(false);
   const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(new Set());
   const [batchStatus, setBatchStatus] = useState<TaskStatus>('todo');
+  const t = useT();
 
   const handleAdd = () => {
     if (newTitle.trim()) {
@@ -601,16 +655,16 @@ function TasksTab({
           <button
             className="btn-primary add-entity-btn"
             onClick={() => setShowForm(true)}
-            data-tip="Create new task"
+            data-tip={t('webview.task.createTaskTip')}
           >
-            + New Task
+            {t('webview.task.newTask')}
           </button>
         ) : (
           <div className="add-task-form">
             <input
               type="text"
               className="task-input"
-              placeholder="Task title..."
+              placeholder={t('webview.titlePlaceholder')}
               value={newTitle}
               onChange={(e) => setNewTitle(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && handleAdd()}
@@ -624,7 +678,7 @@ function TasksTab({
               >
                 {ALL_CATEGORIES.map((c) => (
                   <option key={c} value={c}>
-                    {c}
+                    {t(CATEGORY_LABEL_KEYS[c])}
                   </option>
                 ))}
               </select>
@@ -635,14 +689,14 @@ function TasksTab({
               >
                 {ALL_PRIORITIES.map((p) => (
                   <option key={p} value={p}>
-                    {p}
+                    {t(PRIORITY_LABEL_KEYS[p])}
                   </option>
                 ))}
               </select>
             </div>
             <div className="task-form-actions">
               <button className="btn-primary" onClick={handleAdd}>
-                Create
+                {t('webview.task.create')}
               </button>
               <button
                 className="btn-secondary"
@@ -651,7 +705,7 @@ function TasksTab({
                   setNewTitle('');
                 }}
               >
-                Cancel
+                {t('webview.detail.cancel')}
               </button>
             </div>
           </div>
@@ -659,9 +713,9 @@ function TasksTab({
         <button
           className={`manage-toggle-btn ${isSelectMode ? 'active' : ''}`}
           onClick={toggleSelectMode}
-          data-tip={isSelectMode ? 'Exit manage mode' : 'Manage tasks'}
+          data-tip={isSelectMode ? t('webview.task.exitManage') : t('webview.task.manageTasks')}
         >
-          {isSelectMode ? 'Done' : 'Manage'}
+          {isSelectMode ? t('webview.task.doneBtn') : t('webview.task.manageBtn')}
         </button>
       </div>
 
@@ -673,13 +727,17 @@ function TasksTab({
               onClick={selectedTaskIds.size === allTaskIds.length ? deselectAll : selectAll}
               data-tip={
                 selectedTaskIds.size === allTaskIds.length
-                  ? 'Deselect all tasks'
-                  : 'Select all tasks'
+                  ? t('webview.task.deselectAllTasksTip')
+                  : t('webview.task.selectAllTasksTip')
               }
             >
-              {selectedTaskIds.size === allTaskIds.length ? 'Deselect All' : 'Select All'}
+              {selectedTaskIds.size === allTaskIds.length
+                ? t('webview.task.deselectAll')
+                : t('webview.task.selectAll')}
             </button>
-            <span className="batch-selected-count">{selectedTaskIds.size} selected</span>
+            <span className="batch-selected-count">
+              {t('webview.task.selected', selectedTaskIds.size)}
+            </span>
           </div>
           <div className="batch-action-right">
             <div className="batch-status-group">
@@ -690,7 +748,7 @@ function TasksTab({
               >
                 {ALL_STATUSES.map((s) => (
                   <option key={s} value={s}>
-                    {s.replace('_', ' ')}
+                    {t(STATUS_LABEL_KEYS[s])}
                   </option>
                 ))}
               </select>
@@ -698,18 +756,18 @@ function TasksTab({
                 className="btn-primary batch-status-btn"
                 onClick={handleBatchStatusChange}
                 disabled={selectedTaskIds.size === 0}
-                data-tip="Set status for selected tasks"
+                data-tip={t('webview.task.setStatusTip')}
               >
-                Set Status
+                {t('webview.task.setStatus')}
               </button>
             </div>
             <button
               className="btn-danger batch-delete-btn"
               onClick={handleBatchDelete}
               disabled={selectedTaskIds.size === 0}
-              data-tip="Delete selected tasks"
+              data-tip={t('webview.task.deleteSelectedTip')}
             >
-              Delete Selected
+              {t('webview.deleteSelected')}
             </button>
           </div>
         </div>
@@ -723,11 +781,11 @@ function TasksTab({
             <div className="status-group-header">
               <span className="status-dot" style={{ backgroundColor: STATUS_COLORS[status] }} />
               <span className="status-group-label" style={{ color: STATUS_COLORS[status] }}>
-                {status.replace('_', ' ')}
+                {t(STATUS_LABEL_KEYS[status])}
               </span>
               <span
                 className="status-group-count"
-                data-tip={`${group.length} task${group.length !== 1 ? 's' : ''}`}
+                data-tip={t('webview.task.countTip', group.length, group.length !== 1 ? 's' : '')}
               >
                 {group.length}
               </span>
@@ -751,15 +809,21 @@ function TasksTab({
                         backgroundColor: PRIORITY_COLORS[task.priority] + '33',
                         color: PRIORITY_COLORS[task.priority],
                       }}
-                      data-tip={`Priority: ${task.priority}`}
+                      data-tip={t(
+                        'webview.task.priorityTip',
+                        t(PRIORITY_LABEL_KEYS[task.priority])
+                      )}
                     >
-                      {task.priority}
+                      {t(PRIORITY_LABEL_KEYS[task.priority])}
                     </span>
                     <span
                       className="task-badge task-category-badge"
-                      data-tip={`Category: ${task.category}`}
+                      data-tip={t(
+                        'webview.task.categoryTip',
+                        t(CATEGORY_LABEL_KEYS[task.category])
+                      )}
                     >
-                      {task.category}
+                      {t(CATEGORY_LABEL_KEYS[task.category])}
                     </span>
                   </div>
                   <div className="task-actions">
@@ -771,9 +835,12 @@ function TasksTab({
                           color: STATUS_COLORS[task.status],
                         }}
                         onClick={() => setOpenDropdown(openDropdown === task.id ? null : task.id)}
-                        data-tip={`Change status (current: ${task.status.replace('_', ' ')})`}
+                        data-tip={t(
+                          'webview.task.changeStatusTip',
+                          t(STATUS_LABEL_KEYS[task.status])
+                        )}
                       >
-                        {task.status.replace('_', ' ')}
+                        {t(STATUS_LABEL_KEYS[task.status])}
                       </button>
                       {openDropdown === task.id && (
                         <div className="status-dropdown">
@@ -791,7 +858,7 @@ function TasksTab({
                                 className="status-dot"
                                 style={{ backgroundColor: STATUS_COLORS[s] }}
                               />
-                              {s.replace('_', ' ')}
+                              {t(STATUS_LABEL_KEYS[s])}
                             </button>
                           ))}
                         </div>
@@ -800,7 +867,7 @@ function TasksTab({
                     <button
                       className="task-delete-btn"
                       onClick={() => onDeleteTask(task.id)}
-                      data-tip="Delete"
+                      data-tip={t('webview.task.deleteTip')}
                     >
                       <svg viewBox="0 0 16 16" fill="currentColor">
                         <path d="M8 0C3.58 0 0 3.58 0 8C0 12.42 3.58 16 8 16C12.42 16 16 12.42 16 8C16 3.58 12.42 0 8 0ZM11.71 10.29L10.29 11.71L8 9.41L5.71 11.71L4.29 10.29L6.59 8L4.29 5.71L5.71 4.29L8 6.59L10.29 4.29L11.71 5.71L9.41 8L11.71 10.29Z" />
@@ -816,7 +883,7 @@ function TasksTab({
 
       {orderedStatuses.every((s) => tasksByStatus[s].length === 0) && (
         <div className="empty-section">
-          <p>No tasks yet. Create one above!</p>
+          <p>{t('webview.task.noTasksCreate')}</p>
         </div>
       )}
     </div>
@@ -829,6 +896,7 @@ function MilestonesTab({
   tasks,
   onCreateMilestone,
   onDeleteMilestone,
+  onUpdateMilestone,
 }: {
   project: Project;
   milestones: Milestone[];
@@ -840,11 +908,13 @@ function MilestonesTab({
     dueDate?: number
   ) => void;
   onDeleteMilestone: (milestoneId: string) => void;
+  onUpdateMilestone: (milestone: Milestone) => void;
 }) {
   const [showForm, setShowForm] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [dueDate, setDueDate] = useState('');
+  const t = useT();
 
   const handleAdd = () => {
     if (title.trim()) {
@@ -867,23 +937,23 @@ function MilestonesTab({
         <button
           className="btn-primary add-entity-btn"
           onClick={() => setShowForm(true)}
-          data-tip="Create new milestone"
+          data-tip={t('webview.milestone.createTip')}
         >
-          + New Milestone
+          {t('webview.milestone.new')}
         </button>
       ) : (
         <div className="add-milestone-form">
           <input
             type="text"
             className="task-input"
-            placeholder="Milestone title..."
+            placeholder={t('webview.milestone.titlePlaceholder')}
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             autoFocus
           />
           <textarea
             className="note-textarea"
-            placeholder="Description (optional)..."
+            placeholder={t('webview.milestone.descPlaceholder')}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             rows={2}
@@ -896,7 +966,7 @@ function MilestonesTab({
           />
           <div className="task-form-actions">
             <button className="btn-primary" onClick={handleAdd}>
-              Create
+              {t('webview.task.create')}
             </button>
             <button
               className="btn-secondary"
@@ -907,7 +977,7 @@ function MilestonesTab({
                 setDueDate('');
               }}
             >
-              Cancel
+              {t('webview.detail.cancel')}
             </button>
           </div>
         </div>
@@ -915,7 +985,7 @@ function MilestonesTab({
 
       {milestones.length === 0 ? (
         <div className="empty-section">
-          <p>No milestones yet. Create one above!</p>
+          <p>{t('webview.milestone.noMilestonesCreate')}</p>
         </div>
       ) : (
         <div className="milestones-list">
@@ -926,14 +996,28 @@ function MilestonesTab({
                 <h4 className="milestone-title">{ms.title}</h4>
                 <span
                   className="milestone-status-badge"
-                  data-tip={`Status: ${ms.status.replace('_', ' ')}`}
+                  data-tip={t(
+                    'webview.milestone.statusTip',
+                    t(MILESTONE_STATUS_LABEL_KEYS[ms.status] || ms.status)
+                  )}
+                  style={{ cursor: 'pointer' }}
+                  onClick={() => {
+                    const statusCycle: Milestone['status'][] = [
+                      'upcoming',
+                      'in_progress',
+                      'completed',
+                      'overdue',
+                    ];
+                    const nextIdx = (statusCycle.indexOf(ms.status) + 1) % statusCycle.length;
+                    onUpdateMilestone({ ...ms, status: statusCycle[nextIdx] });
+                  }}
                 >
-                  {ms.status.replace('_', ' ')}
+                  {t(MILESTONE_STATUS_LABEL_KEYS[ms.status] || ms.status)}
                 </span>
                 <button
                   className="task-delete-btn"
                   onClick={() => onDeleteMilestone(ms.id)}
-                  data-tip="Delete milestone"
+                  data-tip={t('webview.milestone.deleteTip')}
                 >
                   <svg viewBox="0 0 16 16" fill="currentColor">
                     <path d="M8 0C3.58 0 0 3.58 0 8C0 12.42 3.58 16 8 16C12.42 16 16 12.42 16 8C16 3.58 12.42 0 8 0ZM11.71 10.29L10.29 11.71L8 9.41L5.71 11.71L4.29 10.29L6.59 8L4.29 5.71L5.71 4.29L8 6.59L10.29 4.29L11.71 5.71L9.41 8L11.71 10.29Z" />
@@ -946,16 +1030,16 @@ function MilestonesTab({
                   <div className="progress-bar-fill" style={{ width: `${ms.progress}%` }} />
                 </div>
                 <span className="progress-label">
-                  {ms.completedTasks}/{ms.totalTasks} tasks
+                  {t('webview.milestone.tasksProgress', ms.completedTasks, ms.totalTasks)}
                 </span>
               </div>
               <div className="milestone-meta">
                 <span className="milestone-linked">
-                  {getLinkedTaskCount(ms.taskIds)} linked tasks
+                  {t('webview.milestone.linkedTasks', getLinkedTaskCount(ms.taskIds))}
                 </span>
                 {ms.dueDate && (
                   <span className="milestone-due">
-                    Due: {new Date(ms.dueDate).toLocaleDateString()}
+                    {t('webview.milestone.due', new Date(ms.dueDate).toLocaleDateString())}
                   </span>
                 )}
               </div>
@@ -985,6 +1069,7 @@ function ChangelogTab({
   const [fixedText, setFixedText] = useState('');
   const [removedText, setRemovedText] = useState('');
   const [changelogNotes, setChangelogNotes] = useState('');
+  const t = useT();
 
   const handleAdd = () => {
     if (version.trim()) {
@@ -1013,58 +1098,58 @@ function ChangelogTab({
         <button
           className="btn-primary add-entity-btn"
           onClick={() => setShowForm(true)}
-          data-tip="Create changelog entry"
+          data-tip={t('webview.changelog.createTip')}
         >
-          + New Entry
+          {t('webview.changelog.new')}
         </button>
       ) : (
         <div className="add-changelog-form">
           <input
             type="text"
             className="task-input"
-            placeholder="Version (e.g. 1.2.0)..."
+            placeholder={t('webview.changelog.versionPlaceholder')}
             value={version}
             onChange={(e) => setVersion(e.target.value)}
             autoFocus
           />
           <textarea
             className="note-textarea"
-            placeholder="Added (one per line)..."
+            placeholder={t('webview.changelog.addedPlaceholder')}
             value={addedText}
             onChange={(e) => setAddedText(e.target.value)}
             rows={2}
           />
           <textarea
             className="note-textarea"
-            placeholder="Changed (one per line)..."
+            placeholder={t('webview.changelog.changedPlaceholder')}
             value={changedText}
             onChange={(e) => setChangedText(e.target.value)}
             rows={2}
           />
           <textarea
             className="note-textarea"
-            placeholder="Fixed (one per line)..."
+            placeholder={t('webview.changelog.fixedPlaceholder')}
             value={fixedText}
             onChange={(e) => setFixedText(e.target.value)}
             rows={2}
           />
           <textarea
             className="note-textarea"
-            placeholder="Removed (one per line)..."
+            placeholder={t('webview.changelog.removedPlaceholder')}
             value={removedText}
             onChange={(e) => setRemovedText(e.target.value)}
             rows={2}
           />
           <textarea
             className="note-textarea"
-            placeholder="Notes..."
+            placeholder={t('webview.changelog.notesPlaceholder')}
             value={changelogNotes}
             onChange={(e) => setChangelogNotes(e.target.value)}
             rows={2}
           />
           <div className="task-form-actions">
             <button className="btn-primary" onClick={handleAdd}>
-              Create
+              {t('webview.task.create')}
             </button>
             <button
               className="btn-secondary"
@@ -1078,7 +1163,7 @@ function ChangelogTab({
                 setChangelogNotes('');
               }}
             >
-              Cancel
+              {t('webview.detail.cancel')}
             </button>
           </div>
         </div>
@@ -1086,7 +1171,7 @@ function ChangelogTab({
 
       {sorted.length === 0 ? (
         <div className="empty-section">
-          <p>No changelog entries yet. Create one above!</p>
+          <p>{t('webview.changelog.noEntriesCreate')}</p>
         </div>
       ) : (
         <div className="changelog-list">
@@ -1094,7 +1179,10 @@ function ChangelogTab({
             <div key={entry.id} className="changelog-item">
               <div className="changelog-header">
                 {entry.version && (
-                  <span className="changelog-version" data-tip={`Version ${entry.version}`}>
+                  <span
+                    className="changelog-version"
+                    data-tip={t('webview.changelog.versionTip', entry.version)}
+                  >
                     {entry.version}
                   </span>
                 )}
@@ -1104,7 +1192,7 @@ function ChangelogTab({
                 <button
                   className="task-delete-btn"
                   onClick={() => onDeleteChangelog(entry.id)}
-                  data-tip="Delete changelog entry"
+                  data-tip={t('webview.changelog.deleteTip')}
                 >
                   <svg viewBox="0 0 16 16" fill="currentColor">
                     <path d="M8 0C3.58 0 0 3.58 0 8C0 12.42 3.58 16 8 16C12.42 16 16 12.42 16 8C16 3.58 12.42 0 8 0ZM11.71 10.29L10.29 11.71L8 9.41L5.71 11.71L4.29 10.29L6.59 8L4.29 5.71L5.71 4.29L8 6.59L10.29 4.29L11.71 5.71L9.41 8L11.71 10.29Z" />
@@ -1114,7 +1202,9 @@ function ChangelogTab({
               <div className="changelog-sections">
                 {entry.added && entry.added.length > 0 && (
                   <div className="changelog-section">
-                    <span className="section-label section-added">Added</span>
+                    <span className="section-label section-added">
+                      {t('webview.changelog.added')}
+                    </span>
                     <ul className="section-list">
                       {entry.added.map((item, i) => (
                         <li key={i}>{item}</li>
@@ -1124,7 +1214,9 @@ function ChangelogTab({
                 )}
                 {entry.changed && entry.changed.length > 0 && (
                   <div className="changelog-section">
-                    <span className="section-label section-changed">Changed</span>
+                    <span className="section-label section-changed">
+                      {t('webview.changelog.changed')}
+                    </span>
                     <ul className="section-list">
                       {entry.changed.map((item, i) => (
                         <li key={i}>{item}</li>
@@ -1134,7 +1226,9 @@ function ChangelogTab({
                 )}
                 {entry.fixed && entry.fixed.length > 0 && (
                   <div className="changelog-section">
-                    <span className="section-label section-fixed">Fixed</span>
+                    <span className="section-label section-fixed">
+                      {t('webview.changelog.fixed')}
+                    </span>
                     <ul className="section-list">
                       {entry.fixed.map((item, i) => (
                         <li key={i}>{item}</li>
@@ -1144,7 +1238,9 @@ function ChangelogTab({
                 )}
                 {entry.removed && entry.removed.length > 0 && (
                   <div className="changelog-section">
-                    <span className="section-label section-removed">Removed</span>
+                    <span className="section-label section-removed">
+                      {t('webview.changelog.removed')}
+                    </span>
                     <ul className="section-list">
                       {entry.removed.map((item, i) => (
                         <li key={i}>{item}</li>
@@ -1180,6 +1276,7 @@ function NotesTab({
   const [newContent, setNewContent] = useState('');
   const [editingNote, setEditingNote] = useState<string | null>(null);
   const [editContent, setEditContent] = useState('');
+  const t = useT();
 
   const handleAdd = () => {
     if (newTitle.trim()) {
@@ -1196,30 +1293,30 @@ function NotesTab({
         <button
           className="btn-primary add-entity-btn"
           onClick={() => setShowForm(true)}
-          data-tip="Create new note"
+          data-tip={t('webview.note.createTip')}
         >
-          + New Note
+          {t('webview.note.new')}
         </button>
       ) : (
         <div className="note-form">
           <input
             type="text"
             className="note-input"
-            placeholder="Note title"
+            placeholder={t('webview.note.titlePlaceholder')}
             value={newTitle}
             onChange={(e) => setNewTitle(e.target.value)}
             autoFocus
           />
           <textarea
             className="note-textarea"
-            placeholder="Note content..."
+            placeholder={t('webview.note.contentPlaceholder')}
             value={newContent}
             onChange={(e) => setNewContent(e.target.value)}
             rows={4}
           />
           <div className="note-form-actions">
             <button className="btn-primary" onClick={handleAdd}>
-              Save
+              {t('webview.note.saveTip')}
             </button>
             <button
               className="btn-secondary"
@@ -1229,7 +1326,7 @@ function NotesTab({
                 setNewContent('');
               }}
             >
-              Cancel
+              {t('webview.detail.cancel')}
             </button>
           </div>
         </div>
@@ -1237,7 +1334,7 @@ function NotesTab({
 
       {notes.length === 0 ? (
         <div className="empty-section">
-          <p>No notes yet. Create one above!</p>
+          <p>{t('webview.note.noNotesCreate')}</p>
         </div>
       ) : (
         <div className="notes-list">
@@ -1257,7 +1354,11 @@ function NotesTab({
                         setEditContent(note.content);
                       }
                     }}
-                    data-tip={editingNote === note.id ? 'Save' : 'Edit'}
+                    data-tip={
+                      editingNote === note.id
+                        ? t('webview.note.saveTip')
+                        : t('webview.note.editTip')
+                    }
                   >
                     {editingNote === note.id ? (
                       <svg viewBox="0 0 16 16" fill="currentColor">
@@ -1272,7 +1373,7 @@ function NotesTab({
                   <button
                     className="note-action-btn danger"
                     onClick={() => onDeleteNote(note.id)}
-                    data-tip="Delete"
+                    data-tip={t('webview.note.deleteTip')}
                   >
                     <svg viewBox="0 0 16 16" fill="currentColor">
                       <path d="M8 0C3.58 0 0 3.58 0 8C0 12.42 3.58 16 8 16C12.42 16 16 12.42 16 8C16 3.58 12.42 0 8 0ZM11.71 10.29L10.29 11.71L8 9.41L5.71 11.71L4.29 10.29L6.59 8L4.29 5.71L5.71 4.29L8 6.59L10.29 4.29L11.71 5.71L9.41 8L11.71 10.29Z" />
@@ -1289,7 +1390,7 @@ function NotesTab({
                   autoFocus
                 />
               ) : (
-                <p className="note-content">{note.content || 'No content'}</p>
+                <p className="note-content">{note.content || t('webview.note.noContent')}</p>
               )}
               <span className="note-date">{new Date(note.updatedAt).toLocaleDateString()}</span>
             </div>
@@ -1300,15 +1401,18 @@ function NotesTab({
   );
 }
 
-function timeAgo(timestamp: number): string {
+function timeAgo(
+  timestamp: number,
+  t?: (key: string, ...args: (string | number)[]) => string
+): string {
   const seconds = Math.floor((Date.now() - timestamp) / 1000);
-  if (seconds < 60) return 'just now';
+  if (seconds < 60) return t ? t('webview.time.justNow') : 'just now';
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 60) return t ? t('webview.time.minutesAgo', minutes) : `${minutes}m ago`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return t ? t('webview.time.hoursAgo', hours) : `${hours}h ago`;
   const days = Math.floor(hours / 24);
-  if (days < 30) return `${days}d ago`;
+  if (days < 30) return t ? t('webview.time.daysAgo', days) : `${days}d ago`;
   const months = Math.floor(days / 30);
-  return `${months}mo ago`;
+  return t ? t('webview.time.monthsAgo', months) : `${months}mo ago`;
 }
