@@ -309,6 +309,7 @@ export type WebviewMessage =
       data: { projectId: string; snapshot: Partial<ContextSnapshot> };
       id?: string;
     }
+  | { type: 'copyAIContext'; data: ProjectIdData; id?: string }
   | { type: 'getLatestSnapshot'; data: ProjectIdData; id?: string }
   // Batch project operations
   | { type: 'batchDeleteProjects'; data: { projectIds: string[] }; id?: string }

@@ -9,6 +9,7 @@ type WebviewMessagePayload<T extends WebviewMessage['type']> =
 interface PendingRequest<T = unknown> {
   resolve: (value: T) => void;
   reject: (reason: Error) => void;
+  timer: ReturnType<typeof setTimeout>;
 }
 
 class WebviewRPC {
@@ -30,15 +31,36 @@ class WebviewRPC {
   ): Promise<R> {
     const id = crypto.randomUUID();
     return new Promise<R>((resolve, reject) => {
-      this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject });
-      this.vscode.postMessage({ type, data, _rpcId: id });
-      setTimeout(() => {
-        if (this.pending.has(id)) {
-          this.pending.delete(id);
-          reject(RpcError.timeout(type));
-        }
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(RpcError.timeout(type));
       }, timeout);
+      this.pending.set(id, { resolve: resolve as (value: unknown) => void, reject, timer });
+      try {
+        this.vscode.postMessage({ type, data, id });
+      } catch (error) {
+        clearTimeout(timer);
+        this.pending.delete(id);
+        reject(RpcError.unknown(String(error)));
+      }
     });
+  }
+
+  handleMessage(message: { type: string; id?: string; data?: unknown }): void {
+    if (message.type !== 'rpc:response' || !message.id) return;
+    const response = message.data as
+      | {
+          _rpcSuccess?: boolean;
+          _rpcError?: boolean;
+          data?: unknown;
+          error?: { code: string; message: string; details?: Record<string, unknown> };
+        }
+      | undefined;
+    if (response?._rpcError && response.error) {
+      this.handleResponse(message.id, undefined, response.error);
+    } else if (response?._rpcSuccess) {
+      this.handleResponse(message.id, response.data);
+    }
   }
 
   handleResponse(
@@ -49,6 +71,7 @@ class WebviewRPC {
     const pending = this.pending.get(id);
     if (!pending) return;
     this.pending.delete(id);
+    clearTimeout(pending.timer);
     if (error) {
       pending.reject(new RpcError(error.code, error.message, error.details));
     } else {

@@ -17,46 +17,47 @@ afterEach(() => {
 
 // Helper to reload the module so it picks up the fresh global mock
 async function loadRpc() {
-  const module = await import('../webview/rpc/webviewRPC?bust=' + Date.now());
+  vi.resetModules();
+  const module = await import('../webview/rpc/webviewRPC');
   return module.rpc;
 }
 
 describe('WebviewRPC', () => {
   it('send should call postMessage with type and data', async () => {
     const rpc = await loadRpc();
-    rpc.send('testEvent', { foo: 'bar' });
+    rpc.send('openProject', { projectId: 'p1' });
     expect(postMessageMock).toHaveBeenCalledWith({
-      type: 'testEvent',
-      data: { foo: 'bar' },
+      type: 'openProject',
+      data: { projectId: 'p1' },
     });
   });
 
-  it('call should send message with _rpcId', async () => {
+  it('call should send message with id', async () => {
     const rpc = await loadRpc();
-    const promise = rpc.call('testCall', { value: 42 });
+    const promise = rpc.call('getLatestSnapshot', { projectId: 'p1' });
     expect(postMessageMock).toHaveBeenCalledOnce();
     const sent = postMessageMock.mock.calls[0][0];
-    expect(sent.type).toBe('testCall');
-    expect(sent.data).toEqual({ value: 42 });
-    expect(typeof sent._rpcId).toBe('string');
+    expect(sent.type).toBe('getLatestSnapshot');
+    expect(sent.data).toEqual({ projectId: 'p1' });
+    expect(typeof sent.id).toBe('string');
     // resolve to avoid unhandled promise
-    rpc.handleResponse(sent._rpcId, 'ok');
+    rpc.handleResponse(sent.id, 'ok');
     await expect(promise).resolves.toBe('ok');
   });
 
   it('call should resolve when response is received', async () => {
     const rpc = await loadRpc();
-    const promise = rpc.call('getData', { id: 1 });
+    const promise = rpc.call('getLatestSnapshot', { projectId: 'p1' });
     const sent = postMessageMock.mock.calls[0][0];
-    rpc.handleResponse(sent._rpcId, { result: 'success' });
+    rpc.handleResponse(sent.id, { result: 'success' });
     await expect(promise).resolves.toEqual({ result: 'success' });
   });
 
   it('call should reject when error response is received', async () => {
     const rpc = await loadRpc();
-    const promise = rpc.call('failCall');
+    const promise = rpc.call('getLatestSnapshot', { projectId: 'missing' });
     const sent = postMessageMock.mock.calls[0][0];
-    rpc.handleResponse(sent._rpcId, undefined, {
+    rpc.handleResponse(sent.id, undefined, {
       code: 'UNKNOWN',
       message: 'Something went wrong',
     });
@@ -66,11 +67,41 @@ describe('WebviewRPC', () => {
   it('call should reject after timeout', async () => {
     vi.useFakeTimers();
     const rpc = await loadRpc();
-    const promise = rpc.call('slowCall', undefined, 3000);
+    const promise = rpc.call('refreshProjects', undefined, 3000);
     expect(postMessageMock).toHaveBeenCalledOnce();
     vi.advanceTimersByTime(3000);
-    await expect(promise).rejects.toThrow('Operation "slowCall" timed out');
+    await expect(promise).rejects.toThrow('Operation "refreshProjects" timed out');
     vi.useRealTimers();
+  });
+
+  it('decodes the extension success envelope and clears the timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      const rpc = await loadRpc();
+      const promise = rpc.call('getLatestSnapshot', { projectId: 'p1' });
+      const request = postMessageMock.mock.calls[0][0];
+      rpc.handleMessage({
+        type: 'rpc:response',
+        id: request.id,
+        data: { _rpcSuccess: true, data: { projectId: 'p1' } },
+      });
+      await expect(promise).resolves.toEqual({ projectId: 'p1' });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('decodes the extension error envelope', async () => {
+    const rpc = await loadRpc();
+    const promise = rpc.call('getLatestSnapshot', { projectId: 'missing' });
+    const request = postMessageMock.mock.calls[0][0];
+    rpc.handleMessage({
+      type: 'rpc:response',
+      id: request.id,
+      data: { _rpcError: true, error: { code: 'NOT_FOUND', message: 'Missing project' } },
+    });
+    await expect(promise).rejects.toThrow('Missing project');
   });
 
   it('handleResponse should not throw for unknown id', async () => {

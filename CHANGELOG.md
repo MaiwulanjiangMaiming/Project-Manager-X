@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-10-13
+
+### Added
+
+- Copy AI Project Context command and project detail button: selected project metadata, prioritized open tasks and milestones, with no source-file reads or model requests.
+- Automated validation and VSIX artifact generation in CI; Chinese engineering review with a staged roadmap.
+
+### Changed
+
+- Startup project auto-detection now runs only once after installation. The scan and its Add All / Review / Ignore prompt no longer repeat on every restart; the choice is persisted in `globalState`, and the Add Detect Folder command still scans on demand.
+
+### Fixed
+
+- Lower minimum VS Code API to 1.85.0, with pinned API types, to unblock compatible Trae/Cursor/Windsurf hosts.
+- Align RPC request IDs and response envelopes; release timeout timers after responses.
+- Reset readiness for recreated webviews, coalesce queued state and dispose view listeners.
+- Preserve descriptions and project nature when reloading saved projects.
+- Validate metadata watcher reloads and commit cached metadata only after successful writes.
+- Correct light/dark theme detection, reuse the single VS Code webview API instance and permit React inline styles while retaining nonce-based script CSP.
+- Use Node crypto for nonces and unique temporary filenames.
+- Build before packaging, restrict package contents, and rebuild CSS in watch mode.
+- Refresh the sidebar after saving through the command palette.
+- Update vulnerable dependencies and remove unused extension-test tooling.
+
 ## [1.2.6] - 2026-08-03
 
 ### Changed

@@ -6,17 +6,12 @@
 
 import * as vscode from 'vscode';
 import * as fs from 'fs';
+import { randomBytes } from 'crypto';
+import { MessageQueue } from './core/messageQueue';
 import { Container } from './core/container';
 import { getMessageHandler } from './core/messageHandlers';
 import { registerAllCommands } from './commands';
-import {
-  WebviewMessage,
-  ExtensionToWebview,
-  Project,
-  Task,
-  ContextSnapshot,
-  StorageData,
-} from './types';
+import { WebviewMessage, Project, Task, ContextSnapshot, StorageData } from './types';
 import { RpcError } from './webview/rpc/RpcError';
 import { initI18n, getLocale, getTranslations, t } from './core/i18n';
 
@@ -35,32 +30,6 @@ interface RpcErrorResponse {
 }
 
 type RpcResponse = RpcSuccessResponse | RpcErrorResponse;
-
-class MessageQueue {
-  private queue: ExtensionToWebview[] = [];
-  private ready = false;
-  private view?: vscode.WebviewView;
-
-  setView(view: vscode.WebviewView) {
-    this.view = view;
-  }
-
-  enqueue(msg: ExtensionToWebview) {
-    if (this.ready && this.view) {
-      this.view.webview.postMessage(msg);
-    } else {
-      this.queue.push(msg);
-    }
-  }
-
-  flush() {
-    this.ready = true;
-    while (this.queue.length > 0) {
-      const msg = this.queue.shift()!;
-      this.view?.webview.postMessage(msg);
-    }
-  }
-}
 
 let container: Container;
 const messageQueue = new MessageQueue();
@@ -188,9 +157,9 @@ export async function activate(context: vscode.ExtensionContext) {
 
   vscode.commands.executeCommand('projectManagerPro.autoMatchWorkspace');
 
-  // Background auto-detect: if enabled, scan configured folders and offer
-  // to add any newly discovered projects without blocking activation.
-  runAutoDetectIfEnabled(container, provider);
+  // Background auto-detect: only on the very first activation after install.
+  // On later restarts the previous scan/choice is remembered and skipped.
+  runAutoDetectIfEnabled(context, container, provider);
 }
 
 class ProjectManagerWebviewProvider implements vscode.WebviewViewProvider {
@@ -206,6 +175,7 @@ class ProjectManagerWebviewProvider implements vscode.WebviewViewProvider {
     _token: vscode.CancellationToken
   ) {
     messageQueue.setView(webviewView);
+    webviewView.onDidDispose(() => messageQueue.clearView(webviewView));
 
     webviewView.webview.options = {
       enableScripts: true,
@@ -214,23 +184,25 @@ class ProjectManagerWebviewProvider implements vscode.WebviewViewProvider {
 
     webviewView.webview.html = this.getHtml(webviewView.webview);
 
-    webviewView.webview.onDidReceiveMessage(async (message: WebviewMessage) => {
-      if (message.type === 'ready') {
-        messageQueue.flush();
-        this.refresh();
-        return;
+    const messageDisposable = webviewView.webview.onDidReceiveMessage(
+      async (message: WebviewMessage) => {
+        if (message.type === 'ready') {
+          messageQueue.flush();
+          this.refresh();
+          return;
+        }
+        const response = await this.handleMessage(message);
+        if (response !== undefined && message.id) {
+          messageQueue.enqueue({
+            type: 'rpc:response',
+            data: response,
+            id: message.id,
+          });
+        }
       }
-      const response = await this.handleMessage(message);
-      if (response !== undefined && message.id) {
-        messageQueue.enqueue({
-          type: 'rpc:response',
-          data: response,
-          id: message.id,
-        });
-      }
-    });
+    );
 
-    webviewView.onDidChangeVisibility(() => {
+    const visibilityDisposable = webviewView.onDidChangeVisibility(() => {
       if (webviewView.visible) {
         this.refresh();
       }
@@ -242,11 +214,15 @@ class ProjectManagerWebviewProvider implements vscode.WebviewViewProvider {
         type: 'themeChange',
         data: {
           kind: theme.kind,
-          // 1 = dark, 2 = light, 3 = high contrast dark, 4 = high contrast light
+          // 1 = light, 2 = dark, 3 = high contrast dark, 4 = high contrast light
         },
       });
     });
-    this.context.subscriptions.push(themeChangeDisposable);
+    webviewView.onDidDispose(() => {
+      messageDisposable.dispose();
+      visibilityDisposable.dispose();
+      themeChangeDisposable.dispose();
+    });
 
     // Send initial theme
     messageQueue.enqueue({
@@ -276,7 +252,8 @@ class ProjectManagerWebviewProvider implements vscode.WebviewViewProvider {
           },
         };
       }
-      throw error;
+      vscode.window.showErrorMessage(String(error));
+      return undefined;
     }
   }
 
@@ -393,17 +370,16 @@ class ProjectManagerWebviewProvider implements vscode.WebviewViewProvider {
     );
 
     const scriptNonce = getNonce();
-    const styleNonce = getNonce();
 
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${scriptNonce}'; style-src 'nonce-${styleNonce}'; img-src https: data:; connect-src https:; font-src https:;">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${scriptNonce}'; style-src ${webview.cspSource} 'unsafe-inline'; img-src ${webview.cspSource} data:;">
   <title>Project Manager X</title>
-  <link nonce="${styleNonce}" rel="stylesheet" href="${webviewCss}">
-  <style nonce="${styleNonce}">
+  <link rel="stylesheet" href="${webviewCss}">
+  <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
     body {
       font-family: var(--vscode-font-family);
@@ -425,17 +401,24 @@ class ProjectManagerWebviewProvider implements vscode.WebviewViewProvider {
 }
 
 function getNonce(): string {
-  const bytes = new Uint8Array(16);
-  // Use the global crypto API available in Node 19+ and modern runtimes
-  // instead of importing the heavier Node `crypto` module.
-  globalThis.crypto.getRandomValues(bytes);
-  return Buffer.from(bytes).toString('base64');
+  return randomBytes(16).toString('base64');
 }
 
+// Persisted flag marking that the one-time startup auto-detect has already
+// run. Set once so a restart (or reopening the IDE) never re-scans/re-prompts.
+const AUTO_DETECT_RUN_KEY = 'autoDetectFirstRunDone';
+
 async function runAutoDetectIfEnabled(
+  context: vscode.ExtensionContext,
   container: Container,
   provider: ProjectManagerWebviewProvider
 ): Promise<void> {
+  // Only scan on the first activation after install. Later restarts skip the
+  // scan and prompt entirely — use the "Add Detect Folder" command to scan again.
+  if (context.globalState.get<boolean>(AUTO_DETECT_RUN_KEY)) {
+    return;
+  }
+
   const config = vscode.workspace.getConfiguration('projectManagerPro');
   if (!config.get<boolean>('autoDetect', true)) {
     return;
@@ -483,6 +466,10 @@ async function runAutoDetectIfEnabled(
     );
   } catch {
     // Auto-detect is best-effort; don't block activation on failure.
+  } finally {
+    // Record that the one-time startup scan has run, regardless of the
+    // user's choice (add / review / ignore / dismiss), so it never repeats.
+    await context.globalState.update(AUTO_DETECT_RUN_KEY, true);
   }
 }
 

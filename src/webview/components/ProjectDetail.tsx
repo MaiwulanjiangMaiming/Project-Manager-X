@@ -90,6 +90,7 @@ interface ProjectDetailProps {
   notes: Note[];
   tags: Tag[];
   onBack: () => void;
+  onCopyAIContext: (projectId: string) => void;
   onOpenProject: (id: string) => void;
   onUpdateProject: (project: Project) => void;
   onCreateTask: (
@@ -126,6 +127,7 @@ export default function ProjectDetail({
   notes,
   tags,
   onBack,
+  onCopyAIContext,
   onOpenProject,
   onUpdateProject,
   onCreateTask,
@@ -303,6 +305,9 @@ export default function ProjectDetail({
             </svg>
           </button>
         </div>
+        <button className="btn-secondary btn-sm" onClick={() => onCopyAIContext(project.id)}>
+          {t('ai.copyContext')}
+        </button>
         <div className="detail-header-bottom">
           <span className="detail-path">{project.path}</span>
         </div>

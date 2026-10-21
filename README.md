@@ -35,9 +35,9 @@ A powerful VS Code extension for managing projects with tags, tasks, milestones,
 - **Keyboard Navigation**: Full keyboard support with arrow keys and shortcuts
 - **Theme Adaptation**: Automatically adapts to VS Code dark/light/high contrast themes
 - **Progress Notifications**: Visual feedback for long-running operations
-- **Undo Support**: Undo project deletion within 5 seconds
+- **Undo Support**: Restore project deletion through the Undo notification
 - **Quick Switch Enhancement**: Shows Git branch, pending tasks, and last opened time
-- **Security Hardening**: CSP with nonce, path validation, input sanitization, URL allowlist
+- **Security Hardening**: Nonce-based script CSP (inline styles permitted for React), path validation, input sanitization, URL allowlist
 - **Atomic File Writes**: Crash-safe writes via temp file + rename (with Windows fallback)
 - **Auto Backup**: gzip-compressed backups with retention pruning
 - **Code Quality**: ESLint + Prettier + Husky pre-commit hooks
@@ -55,6 +55,18 @@ Search for **"Project Manager X"** in the Extensions view (`Cmd+Shift+X`)
 2. Open VS Code → Extensions (`Cmd+Shift+X`)
 3. Click "..." menu → **"Install from VSIX"**
 4. Select the downloaded file
+
+### Trae / Cursor / Windsurf compatibility
+
+The extension requires a VS Code-compatible API version **1.85.0 or later**. This refers to the editor's underlying VS Code version, which can differ from its product version. Releases that declared `^1.125.0` were rejected by older editor kernels even though the extension did not require those APIs.
+
+In Trae, use Extensions → **... → Install from VSIX** and select the new package. See [Trae's installation guide](https://docs.trae.cn/ide_manage-extensions). Reload the editor window after upgrading if prompted.
+
+### AI project handoff
+
+Click **Copy AI context** in a project detail view, or run **Project Manager X: Copy AI Project Context** from the command palette. Paste the result into your coding assistant. The context includes the selected project's metadata, open tasks, milestones and the latest recorded branch. It does not read source files or call a model API. Review project descriptions and task text before sharing.
+
+See the [engineering review and roadmap](docs/ENGINEERING_REVIEW.zh-CN.md) for findings, remaining architectural risks and planned MCP integration.
 
 ## Quick Start
 
@@ -113,6 +125,10 @@ Search for **"Project Manager X"** in the Extensions view (`Cmd+Shift+X`)
   "projectManagerPro.reminderAdvanceHours": 24
 }
 ```
+
+## Development and packaging
+
+Use Node.js 24 and `npm ci`, then run `npm run typecheck`, `npm run lint`, and `npm test`. `npm run package` automatically builds fresh extension, JavaScript and CSS bundles before creating the VSIX. The extension API types are pinned to the supported minimum version to catch accidental use of newer APIs. CI runs validation and uploads the VSIX artifact without publishing it.
 
 ## Architecture
 

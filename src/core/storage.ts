@@ -8,6 +8,7 @@ import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
+import { randomUUID } from 'crypto';
 import { z } from 'zod';
 import {
   StorageData,
@@ -34,6 +35,8 @@ interface RawProject {
   name?: string;
   path?: string;
   rootPath?: string;
+  description?: string;
+  nature?: Project['nature'];
   tags?: string[];
   enabled?: boolean;
   lastOpened?: number;
@@ -72,6 +75,22 @@ const ProjectSchema = z.object({
   name: z.string(),
   path: z.string(),
   description: z.string().optional(),
+  nature: z
+    .enum([
+      'research',
+      'personal',
+      'public-oss',
+      'vscode-extension',
+      'mobile-app',
+      'web-app',
+      'library',
+      'content',
+      'client-work',
+      'experiment',
+      'template',
+      'monorepo',
+    ])
+    .optional(),
   tags: z.array(z.string()).default([]),
   enabled: z.boolean().default(true),
   lastOpened: z.number().optional(),
@@ -178,6 +197,8 @@ export class Storage {
         id: item.id || Date.now().toString(),
         name: item.name || '',
         path: item.path || item.rootPath || '',
+        description: item.description,
+        nature: item.nature,
         tags: item.tags || [],
         enabled: item.enabled !== false,
         lastOpened: item.lastOpened || 0,
@@ -277,7 +298,7 @@ export class Storage {
         null,
         2
       );
-      const tmpPath = `${this.metadataFilePath}.${process.pid}.${Date.now()}.tmp`;
+      const tmpPath = `${this.metadataFilePath}.${process.pid}.${randomUUID()}.tmp`;
       await fs.promises.writeFile(tmpPath, content, 'utf-8');
       await fs.promises.rename(tmpPath, this.metadataFilePath);
       // Clear globalState to avoid re-migrating
@@ -318,6 +339,8 @@ export class Storage {
           id: item.id || Date.now().toString(),
           name: item.name || '',
           path: item.path || item.rootPath || '',
+          description: item.description,
+          nature: item.nature,
           tags: item.tags || [],
           enabled: item.enabled !== false,
           lastOpened: item.lastOpened || 0,
@@ -382,7 +405,7 @@ export class Storage {
       }
       try {
         const content = await fs.promises.readFile(this.metadataFilePath, 'utf-8');
-        const raw = JSON.parse(content) as StoredMetadata;
+        const raw = MetadataSchema.parse(JSON.parse(content)) as StoredMetadata;
         if (this.cache) {
           this.cache = {
             ...this.cache,
@@ -429,7 +452,7 @@ export class Storage {
   private async atomicWriteFile(targetPath: string, content: string): Promise<void> {
     const dir = path.dirname(targetPath);
     await fs.promises.mkdir(dir, { recursive: true });
-    const tmpPath = `${targetPath}.${process.pid}.${Date.now()}.tmp`;
+    const tmpPath = `${targetPath}.${process.pid}.${randomUUID()}.tmp`;
     try {
       await fs.promises.writeFile(tmpPath, content, 'utf-8');
       try {
@@ -576,6 +599,8 @@ export class Storage {
               id: item.id || Date.now().toString(),
               name: item.name || '',
               path: item.path || item.rootPath || '',
+              description: item.description,
+              nature: item.nature,
               tags: item.tags || [],
               enabled: item.enabled !== false,
               lastOpened: item.lastOpened || 0,
@@ -645,7 +670,6 @@ export class Storage {
   // ─── Save operations ────────────────────────────────────────────
 
   private async saveMetadata(data: StorageData): Promise<void> {
-    this.cache = { ...data };
     await this.saveMetadataToFile({
       tasks: data.tasks,
       milestones: data.milestones,
@@ -656,6 +680,7 @@ export class Storage {
       settings: data.settings,
       dataVersion: DATA_VERSION,
     });
+    this.cache = { ...data };
   }
 
   async saveData(data: StorageData): Promise<void> {

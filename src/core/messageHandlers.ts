@@ -435,3 +435,7 @@ register('error:report', async (msg) => {
 export function getMessageHandler(type: WebviewMessage['type']): MessageHandler | undefined {
   return handlers.get(type);
 }
+
+register('copyAIContext', async (msg) => {
+  await vscode.commands.executeCommand('projectManagerPro.copyAIContext', msg.data.projectId);
+});

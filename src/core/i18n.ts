@@ -10,6 +10,12 @@ type TranslationKey = string;
 type TranslationMap = Record<TranslationKey, string>;
 
 const en: TranslationMap = {
+  'ai.copyContext': 'Copy AI context',
+  'ai.selectProject': 'Select a project to copy its AI context',
+  'ai.projectNotFound': 'Project not found',
+  'ai.copied':
+    'Project context copied. Paste it into your coding assistant; review before sharing.',
+
   // Notifications
   'project.saved': 'Project "{0}" saved',
   'project.deleted': 'Project "{0}" deleted',
@@ -402,6 +408,11 @@ const en: TranslationMap = {
 };
 
 const zh: TranslationMap = {
+  'ai.copyContext': '复制 AI 项目上下文',
+  'ai.selectProject': '选择要复制 AI 上下文的项目',
+  'ai.projectNotFound': '找不到该项目',
+  'ai.copied': '已复制项目上下文。可粘贴给编程助手，分享前请检查内容。',
+
   // Notifications
   'project.saved': '项目 "{0}" 已保存',
   'project.deleted': '项目 "{0}" 已删除',

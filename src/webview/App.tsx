@@ -13,7 +13,6 @@ import TagFilter from './components/TagFilter';
 import ProjectList from './components/ProjectList';
 import ProjectDetail from './components/ProjectDetail';
 import EmptyState from './components/EmptyState';
-import { ErrorBoundary } from './components/ErrorBoundary';
 import { initTooltip } from './utils/tooltip';
 import { useT } from './hooks/useT';
 import './styles/global.css';
@@ -111,10 +110,6 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    rpc.send('ready');
-  }, []);
-
-  useEffect(() => {
     const handleDragStart = (e: DragEvent) => {
       const el = e.target as HTMLElement;
       const item = el.closest('.project-item');
@@ -143,7 +138,7 @@ export default function App() {
       }
       if (message.type === 'themeChange') {
         const kind = message.data.kind;
-        const isDark = kind === 1 || kind === 3; // dark or high contrast dark
+        const isDark = kind === 2 || kind === 3; // dark or high contrast dark
         document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
       }
       if (message.type === 'projectPathStatusUpdated') {
@@ -155,11 +150,10 @@ export default function App() {
           }),
         }));
       }
-      if (message._rpcId) {
-        rpc.handleResponse(message._rpcId, message.data, message.error);
-      }
+      rpc.handleMessage(message);
     };
     window.addEventListener('message', handler);
+    rpc.send('ready');
     return () => window.removeEventListener('message', handler);
   }, [loadState, setLoading]);
 
@@ -431,6 +425,7 @@ export default function App() {
       return (
         <ProjectDetail
           project={selectedProjectData}
+          onCopyAIContext={(projectId) => sendMessage('copyAIContext', { projectId })}
           tasks={tasks}
           milestones={milestones}
           changelog={changelog}
@@ -698,5 +693,5 @@ export default function App() {
     );
   })();
 
-  return <ErrorBoundary>{appContent}</ErrorBoundary>;
+  return appContent;
 }

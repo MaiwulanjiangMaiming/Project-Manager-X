@@ -472,4 +472,33 @@ describe('Storage', () => {
     expect(renameArgs[0]).toMatch(/\.tmp$/);
     expect(renameArgs[1]).toBe(storage.getProjectsFilePath());
   });
+  it('preserves description and project nature through reloads', async () => {
+    const projects = [mockProject({ description: 'Remember this', nature: 'library' })];
+    vi.mocked(fs.existsSync).mockReturnValue(true);
+    vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify(projects));
+    expect(storage.getProjects()[0].description).toBe('Remember this');
+    expect(storage.getProjects()[0].nature).toBe('library');
+    vi.mocked(fs.promises.access).mockResolvedValue(undefined);
+    vi.mocked(fs.promises.readFile).mockResolvedValue(JSON.stringify(projects));
+    await storage.forceReloadProjects();
+    expect(storage.getProjects()[0].description).toBe('Remember this');
+    expect(storage.getProjects()[0].nature).toBe('library');
+  });
+
+  it('keeps the last persisted metadata when saving fails', async () => {
+    const before = storage.getTasks();
+    vi.mocked(fs.promises.writeFile).mockRejectedValue(new Error('Disk full'));
+    await expect(storage.saveTasks([mockTask()])).rejects.toThrow('Disk full');
+    expect(storage.getTasks()).toEqual(before);
+  });
+
+  it('rejects malformed metadata on watcher reload without replacing cached tasks', async () => {
+    vi.mocked(fs.promises.writeFile).mockResolvedValue(undefined);
+    await storage.saveTasks([mockTask()]);
+    vi.mocked(fs.promises.access).mockResolvedValue(undefined);
+    vi.mocked(fs.promises.readFile).mockResolvedValue('{"tasks":"invalid"}');
+    await storage.forceReloadMetadata({ attempts: 1 });
+    expect(storage.getTasks()).toHaveLength(1);
+    expect(vscode.window.showErrorMessage).toHaveBeenCalled();
+  });
 });

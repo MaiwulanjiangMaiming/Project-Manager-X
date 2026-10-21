@@ -13,6 +13,7 @@ export function registerProjectCommands(
   return [
     vscode.commands.registerCommand('projectManagerPro.saveProject', async () => {
       await container.projectManager.saveCurrentProject();
+      container.onRefreshNeeded?.();
     }),
 
     vscode.commands.registerCommand('projectManagerPro.refreshProjects', async () => {

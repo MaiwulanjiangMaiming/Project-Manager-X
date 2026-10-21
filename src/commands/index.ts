@@ -1,3 +1,4 @@
+import { registerAICommands } from './aiCommands';
 import * as vscode from 'vscode';
 import { Container } from '../core/container';
 import { registerProjectCommands } from './projectCommands';
@@ -9,6 +10,7 @@ export function registerAllCommands(
   container: Container
 ): vscode.Disposable[] {
   return [
+    ...registerAICommands(container),
     ...registerProjectCommands(ctx, container),
     ...registerTaskCommands(ctx, container),
     ...registerWorkspaceCommands(ctx, container),
