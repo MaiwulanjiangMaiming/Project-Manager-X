@@ -278,7 +278,13 @@ export type WebviewMessage =
   // Milestone operations
   | {
       type: 'createMilestone';
-      data: { projectId: string; title: string; description?: string; dueDate?: number };
+      data: {
+        projectId: string;
+        title: string;
+        description?: string;
+        dueDate?: number;
+        taskIds?: string[];
+      };
       id?: string;
     }
   | { type: 'updateMilestone'; data: { milestone: Milestone }; id?: string }
@@ -327,7 +333,7 @@ export type WebviewMessage =
 export type MessageType = WebviewMessage['type'];
 
 export interface ExtensionToWebview {
-  type: 'stateUpdated' | 'rpc:response' | 'themeChange' | 'projectPathStatusUpdated';
+  type: 'stateUpdated' | 'rpc:response' | 'themeChange' | 'projectPathStatusUpdated' | 'focusTask';
   data?: unknown;
   id?: string;
 }

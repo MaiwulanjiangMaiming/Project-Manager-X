@@ -10,6 +10,9 @@ import {
   LIFECYCLE_COLORS,
 } from '../../types';
 import { useT } from '../hooks/useT';
+import { useDraftSave } from '../hooks/useDraftSave';
+import { daysUntil, parseDueDate } from '../../utils/dueDate';
+import { DueDateInput, TaskDeadline } from './TaskDeadline';
 
 const PRIORITY_ORDER: TaskPriority[] = ['critical', 'high', 'medium', 'low'];
 
@@ -58,8 +61,9 @@ interface GlobalTaskViewProps {
     projectId: string,
     title: string,
     category: TaskCategory,
-    priority: TaskPriority
-  ) => void;
+    priority: TaskPriority,
+    dueDate?: number
+  ) => Promise<void>;
   onUpdateTask: (task: Task) => void;
   onDeleteTask: (taskId: string) => void;
   onBatchDeleteTasks: (taskIds: string[]) => void;
@@ -83,11 +87,19 @@ export default function GlobalTaskView({
   const [statusDropdownTaskId, setStatusDropdownTaskId] = useState<string | null>(null);
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [newTitle, setNewTitle] = useState('');
+  const [dueDate, setDueDate] = useState('');
+  const { save, saving, error, clearError } = useDraftSave();
+  const [today, setToday] = useState(() => new Date());
+  useEffect(() => {
+    const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+    const timer = setTimeout(() => setToday(new Date()), tomorrow.getTime() - Date.now());
+    return () => clearTimeout(timer);
+  }, [today]);
   const [newCategory, setNewCategory] = useState<TaskCategory>('feature');
   const [newPriority, setNewPriority] = useState<TaskPriority>('medium');
   const [newProjectId, setNewProjectId] = useState<string>(projects[0]?.id ?? '');
   const [isSelectMode, setIsSelectMode] = useState(false);
-  const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(new Set());
+  const [selection, setSelectedTaskIds] = useState<Set<string>>(new Set());
   const [batchStatusDropdownOpen, setBatchStatusDropdownOpen] = useState(false);
 
   useEffect(() => {
@@ -107,15 +119,9 @@ export default function GlobalTaskView({
   }, [projects]);
 
   const filteredTasks = useMemo(() => {
-    const now = new Date();
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const todayEnd = todayStart + 24 * 60 * 60 * 1000 - 1;
-
     switch (activeFilter) {
       case 'today':
-        return tasks.filter(
-          (t) => t.dueDate != null && t.dueDate >= todayStart && t.dueDate <= todayEnd
-        );
+        return tasks.filter((t) => t.dueDate != null && daysUntil(t.dueDate, today) === 0);
       case 'blocked':
         return tasks.filter((t) => t.status === 'blocked');
       case 'in_progress':
@@ -123,7 +129,13 @@ export default function GlobalTaskView({
       default:
         return tasks;
     }
-  }, [tasks, activeFilter]);
+  }, [tasks, activeFilter, today]);
+
+  // A refresh can change the result set, even if the user didn't touch the filters.
+  const selectedTaskIds = useMemo(
+    () => new Set(filteredTasks.filter((task) => selection.has(task.id)).map((task) => task.id)),
+    [filteredTasks, selection]
+  );
 
   const groupedByPriority = useMemo(() => {
     const groups = new Map<TaskPriority, Task[]>();
@@ -141,25 +153,26 @@ export default function GlobalTaskView({
     setStatusDropdownTaskId(null);
   };
 
-  const handleCreateTask = () => {
+  const handleCreateTask = async () => {
     if (newTitle.trim() && newProjectId) {
-      onCreateTask(newProjectId, newTitle.trim(), newCategory, newPriority);
+      const ok = await save(() =>
+        onCreateTask(newProjectId, newTitle.trim(), newCategory, newPriority, parseDueDate(dueDate))
+      );
+      if (!ok) return;
+      setDueDate('');
       setNewTitle('');
       setShowCreateForm(false);
     }
   };
 
   const formatDueDate = (timestamp?: number) => {
-    if (!timestamp) return null;
-    const date = new Date(timestamp);
-    const now = new Date();
-    const diff = date.getTime() - now.getTime();
-    const days = Math.ceil(diff / (1000 * 60 * 60 * 24));
+    if (timestamp == null) return null;
+    const days = daysUntil(timestamp, today);
     if (days < 0) return t('webview.global.overdue', Math.abs(days));
     if (days === 0) return t('webview.global.dueToday');
     if (days === 1) return t('webview.global.dueTomorrow');
     if (days <= 7) return t('webview.global.dueIn', days);
-    return date.toLocaleDateString();
+    return new Date(timestamp).toLocaleDateString();
   };
 
   const isOverdue = (task: Task) => {
@@ -207,6 +220,7 @@ export default function GlobalTaskView({
   const handleBatchStatusChange = (status: TaskStatus) => {
     if (selectedTaskIds.size > 0) {
       onBatchUpdateTaskStatus(Array.from(selectedTaskIds), status);
+      deselectAll();
       setBatchStatusDropdownOpen(false);
     }
   };
@@ -240,6 +254,7 @@ export default function GlobalTaskView({
             </button>
             <button
               className="open-project-btn"
+              disabled={saving}
               onClick={() => setShowCreateForm(!showCreateForm)}
               data-tip={t('webview.global.createTaskTip')}
             >
@@ -316,7 +331,7 @@ export default function GlobalTaskView({
       )}
 
       {showCreateForm && (
-        <div className="global-task-create-form">
+        <fieldset className="global-task-create-form" disabled={saving}>
           <div className="create-form-row">
             <select
               className="create-form-select"
@@ -357,7 +372,7 @@ export default function GlobalTaskView({
                 ] as TaskCategory[]
               ).map((c) => (
                 <option key={c} value={c}>
-                  {CATEGORY_EMOJI[c]} {c}
+                  {CATEGORY_EMOJI[c]} {t(`webview.category.${c}`)}
                 </option>
               ))}
             </select>
@@ -368,10 +383,18 @@ export default function GlobalTaskView({
             >
               {PRIORITY_ORDER.map((p) => (
                 <option key={p} value={p}>
-                  {p}
+                  {t(PRIORITY_LABEL_KEYS[p])}
                 </option>
               ))}
             </select>
+          </div>
+          <DueDateInput value={dueDate} onChange={setDueDate} />
+          {error && (
+            <p className="draft-error" role="alert">
+              {error}
+            </p>
+          )}
+          <div className="create-form-row">
             <button className="btn-primary" onClick={handleCreateTask}>
               {t('webview.task.create')}
             </button>
@@ -380,12 +403,14 @@ export default function GlobalTaskView({
               onClick={() => {
                 setShowCreateForm(false);
                 setNewTitle('');
+                setDueDate('');
+                clearError();
               }}
             >
               {t('webview.detail.cancel')}
             </button>
           </div>
-        </div>
+        </fieldset>
       )}
 
       <div className="global-task-filters">
@@ -398,7 +423,13 @@ export default function GlobalTaskView({
           <button
             key={f.key}
             className={`detail-tab ${activeFilter === f.key ? 'active' : ''}`}
-            onClick={() => setActiveFilter(f.key)}
+            onClick={() => {
+              if (activeFilter === f.key) return;
+              deselectAll();
+              setStatusDropdownTaskId(null);
+              setBatchStatusDropdownOpen(false);
+              setActiveFilter(f.key);
+            }}
           >
             {f.label}
           </button>
@@ -489,14 +520,17 @@ export default function GlobalTaskView({
                                 color: STATUS_COLORS[task.status],
                               }}
                             >
-                              {CATEGORY_EMOJI[task.category]} {task.category}
+                              {CATEGORY_EMOJI[task.category]}{' '}
+                              {t(`webview.category.${task.category}`)}
                             </span>
-                            {task.dueDate != null && (
-                              <span
-                                className={`global-task-due ${isOverdue(task) ? 'overdue-text' : ''}`}
-                              >
-                                {formatDueDate(task.dueDate)}
-                              </span>
+                            {isSelectMode ? (
+                              <span className="global-task-due">{formatDueDate(task.dueDate)}</span>
+                            ) : (
+                              <TaskDeadline
+                                task={task}
+                                onUpdate={onUpdateTask}
+                                label={formatDueDate(task.dueDate)}
+                              />
                             )}
                           </div>
                         </div>

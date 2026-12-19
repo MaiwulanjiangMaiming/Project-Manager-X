@@ -3,6 +3,8 @@ import { Container } from '../core/container';
 import { WebviewMessage, ContextSnapshot } from '../types';
 import { RpcError } from '../webview/rpc/RpcError';
 import { t } from './i18n';
+import { confirmTaskDeletion } from './taskChanges';
+import { validateNote, MAX_TITLE_LENGTH } from '../utils/noteValidation';
 
 type SpecificMessage<T extends WebviewMessage['type']> = Extract<WebviewMessage, { type: T }>;
 
@@ -20,8 +22,6 @@ function register<T extends WebviewMessage['type']>(type: T, handler: MessageHan
 
 // ─── Input validation limits ─────────────────────────────────────
 const MAX_NAME_LENGTH = 200;
-const MAX_TITLE_LENGTH = 500;
-const MAX_DESCRIPTION_LENGTH = 10000;
 
 function validateName(name: string): string | null {
   if (!name || name.trim().length === 0) return t('validation.nameEmpty');
@@ -206,21 +206,10 @@ register('reorderTags', async (msg, container, refresh) => {
 // ─── Task handlers ────────────────────────────────────────────────
 
 register('createTask', async (msg, container, refresh) => {
-  if (msg.data.title) {
-    const titleError = validateTitle(msg.data.title);
-    if (titleError) {
-      vscode.window.showWarningMessage(titleError);
-      return;
-    }
-    await container.projectManager.createTask(
-      msg.data.projectId,
-      msg.data.title.trim(),
-      msg.data.category,
-      msg.data.priority
-    );
-  } else {
-    await container.projectManager.createTask(msg.data.projectId, msg.data);
-  }
+  const title = msg.data.title?.trim() ?? '';
+  const titleError = validateTitle(title);
+  if (titleError) throw RpcError.invalidInput(titleError);
+  await container.projectManager.createTask(msg.data.projectId, { ...msg.data, title });
   vscode.window.showInformationMessage(t('task.created'));
   refresh();
 });
@@ -229,7 +218,6 @@ register('updateTask', async (msg, container, refresh) => {
   await container.projectManager.updateTask(msg.data.task);
   vscode.window.showInformationMessage(t('task.updated'));
   refresh();
-  container.reminderSystem.refreshReminders(container.projectManager.getStorageData().tasks);
 });
 
 register('deleteTask', async (msg, container, refresh) => {
@@ -239,7 +227,9 @@ register('deleteTask', async (msg, container, refresh) => {
 });
 
 register('batchDeleteTasks', async (msg, container, refresh) => {
-  await container.projectManager.batchDeleteTasks(msg.data.taskIds);
+  const ids = [...new Set(msg.data.taskIds)];
+  if (!(await confirmTaskDeletion(ids.length))) return;
+  await container.projectManager.batchDeleteTasks(ids);
   refresh();
 });
 
@@ -252,14 +242,13 @@ register('batchUpdateTaskStatus', async (msg, container, refresh) => {
 
 register('createMilestone', async (msg, container, refresh) => {
   const titleError = validateTitle(msg.data.title);
-  if (titleError) {
-    vscode.window.showWarningMessage(titleError);
-    return;
-  }
+  if (titleError) throw RpcError.invalidInput(titleError);
   await container.projectManager.createMilestone(
     msg.data.projectId,
     msg.data.title.trim(),
-    msg.data.description ?? ''
+    msg.data.description ?? '',
+    msg.data.dueDate,
+    msg.data.taskIds
   );
   vscode.window.showInformationMessage(t('milestone.created'));
   refresh();
@@ -301,15 +290,8 @@ register('deleteChangelog', async (msg, container, refresh) => {
 // ─── Note handlers ────────────────────────────────────────────────
 
 register('createNote', async (msg, container, refresh) => {
-  const titleError = validateTitle(msg.data.title);
-  if (titleError) {
-    vscode.window.showWarningMessage(titleError);
-    return;
-  }
-  if (msg.data.content && msg.data.content.length > MAX_DESCRIPTION_LENGTH) {
-    vscode.window.showWarningMessage(t('validation.noteTooLong', MAX_DESCRIPTION_LENGTH));
-    return;
-  }
+  const error = validateNote(msg.data.title, msg.data.content, t);
+  if (error) throw RpcError.invalidInput(error);
   await container.projectManager.createNote(
     msg.data.projectId,
     msg.data.title.trim(),
@@ -320,7 +302,10 @@ register('createNote', async (msg, container, refresh) => {
 });
 
 register('updateNote', async (msg, container, refresh) => {
-  await container.projectManager.updateNote(msg.data.note);
+  const note = msg.data.note;
+  const error = validateNote(note.title, note.content, t);
+  if (error) throw RpcError.invalidInput(error);
+  await container.projectManager.updateNote({ ...note, updatedAt: Date.now() });
   refresh();
 });
 

@@ -5,6 +5,7 @@ import type { ExtensionToWebview } from '../types';
 export class MessageQueue {
   private queue: ExtensionToWebview[] = [];
   private ready = false;
+  private pendingFocus?: ExtensionToWebview;
   private view?: WebviewView;
 
   setView(view: WebviewView): void {
@@ -21,6 +22,11 @@ export class MessageQueue {
   }
 
   enqueue(message: ExtensionToWebview): void {
+    // A reminder can open the sidebar for the first time. Deliver only after initial state.
+    if (message.type === 'focusTask' && !this.ready) {
+      this.pendingFocus = message;
+      return;
+    }
     if (!this.view) return;
     if (this.ready) {
       void this.view.webview.postMessage(message);
@@ -38,6 +44,10 @@ export class MessageQueue {
     this.ready = true;
     for (const message of this.queue.splice(0)) {
       void this.view.webview.postMessage(message);
+    }
+    if (this.pendingFocus) {
+      void this.view.webview.postMessage(this.pendingFocus);
+      this.pendingFocus = undefined;
     }
   }
 }

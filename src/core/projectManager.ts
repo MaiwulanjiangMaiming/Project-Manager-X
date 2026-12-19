@@ -18,6 +18,7 @@ import {
   remoteFromUri,
   workspaceKey,
 } from './projectIdentity';
+import { withMilestoneProgress } from '../utils/milestoneProgress';
 import { t } from './i18n';
 import {
   Project,
@@ -339,35 +340,23 @@ export class ProjectManager {
     category?: TaskCategory,
     priority?: TaskPriority
   ): Promise<void> {
-    if (typeof titleOrTask === 'string') {
-      const newTask: Task = {
-        id: `task-${nanoid()}`,
-        projectId,
-        title: titleOrTask,
-        description: '',
-        status: 'backlog',
-        priority: priority || 'medium',
-        category: category || 'feature',
-        tags: [],
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
-      await this.storage.addTask(newTask);
-    } else {
-      const newTask: Task = {
-        id: `task-${nanoid()}`,
-        projectId,
-        title: titleOrTask.title || 'New Task',
-        description: titleOrTask.description || '',
-        status: titleOrTask.status || 'backlog',
-        priority: titleOrTask.priority || 'medium',
-        category: titleOrTask.category || 'feature',
-        tags: titleOrTask.tags || [],
-        createdAt: Date.now(),
-        updatedAt: Date.now(),
-      };
-      await this.storage.addTask(newTask);
-    }
+    const input =
+      typeof titleOrTask === 'string' ? { title: titleOrTask, category, priority } : titleOrTask;
+    const now = Date.now();
+    await this.storage.addTask({
+      id: `task-${nanoid()}`,
+      projectId,
+      title: input.title || 'New Task',
+      description: input.description || '',
+      status: input.status || 'backlog',
+      priority: input.priority || 'medium',
+      category: input.category || 'feature',
+      dueDate: input.dueDate,
+      estimatedMinutes: input.estimatedMinutes,
+      tags: input.tags || [],
+      createdAt: now,
+      updatedAt: now,
+    });
   }
 
   async updateTask(task: Task): Promise<void> {
@@ -380,11 +369,19 @@ export class ProjectManager {
   }
 
   async createMilestone(milestone: Milestone): Promise<void>;
-  async createMilestone(projectId: string, title: string, description: string): Promise<void>;
+  async createMilestone(
+    projectId: string,
+    title: string,
+    description: string,
+    dueDate?: number,
+    taskIds?: string[]
+  ): Promise<void>;
   async createMilestone(
     milestoneOrProjectId: Milestone | string,
     title?: string,
-    description?: string
+    description?: string,
+    dueDate?: number,
+    taskIds: string[] = []
   ): Promise<void> {
     if (typeof milestoneOrProjectId === 'string') {
       const milestone: Milestone = {
@@ -392,21 +389,26 @@ export class ProjectManager {
         projectId: milestoneOrProjectId,
         title: title || '',
         description: description || '',
-        taskIds: [],
+        dueDate,
+        taskIds,
         completedTasks: 0,
         totalTasks: 0,
         progress: 0,
         status: 'upcoming',
         createdAt: Date.now(),
       };
-      await this.storage.addMilestone(milestone);
+      await this.storage.addMilestone(
+        withMilestoneProgress(milestone, this.getTasks(milestone.projectId))
+      );
     } else {
       await this.storage.addMilestone(milestoneOrProjectId);
     }
   }
 
   async updateMilestone(milestone: Milestone): Promise<void> {
-    await this.storage.updateMilestone(milestone);
+    await this.storage.updateMilestone(
+      withMilestoneProgress(milestone, this.getTasks(milestone.projectId))
+    );
   }
 
   async deleteMilestone(milestoneId: string): Promise<void> {

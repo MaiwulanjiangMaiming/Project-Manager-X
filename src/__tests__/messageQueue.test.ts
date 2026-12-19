@@ -41,3 +41,22 @@ describe('webview lifecycle', () => {
     expect(current.webview.postMessage).toHaveBeenCalledTimes(1);
   });
 });
+
+it('delivers a reminder after initial state even when the sidebar was closed', () => {
+  const queue = new MessageQueue();
+  const current = view();
+  queue.enqueue({ type: 'focusTask', data: { taskId: 't' } });
+  queue.setView(current);
+  queue.enqueue({ type: 'stateUpdated', data: 'ready' });
+  queue.flush();
+  expect(current.webview.postMessage).toHaveBeenNthCalledWith(1, {
+    type: 'stateUpdated',
+    data: 'ready',
+  });
+  expect(current.webview.postMessage).toHaveBeenNthCalledWith(2, {
+    type: 'focusTask',
+    data: { taskId: 't' },
+  });
+  queue.flush();
+  expect(current.webview.postMessage).toHaveBeenCalledTimes(2);
+});

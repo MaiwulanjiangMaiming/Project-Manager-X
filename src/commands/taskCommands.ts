@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { Container } from '../core/container';
 import { Task, TaskCategory, TaskStatus, TaskPriority } from '../types';
 import { t } from '../core/i18n';
+import { confirmTaskDeletion } from '../core/taskChanges';
 
 const VALID_CATEGORIES: TaskCategory[] = [
   'bug',
@@ -40,7 +41,13 @@ export function registerTaskCommands(
   return [
     vscode.commands.registerCommand(
       'projectManagerPro.createTask',
-      async (projectId?: string, title?: string, category?: string, priority?: string) => {
+      async (
+        projectId?: string,
+        title?: string,
+        category?: string,
+        priority?: string,
+        dueDate?: number
+      ) => {
         if (!projectId || typeof projectId !== 'string') return;
         if (!title || !title.trim()) {
           vscode.window.showWarningMessage(t('task.titleRequired'));
@@ -52,12 +59,13 @@ export function registerTaskCommands(
         }
         const safeCategory = isValidCategory(category) ? category : 'feature';
         const safePriority = isValidPriority(priority) ? priority : 'medium';
-        await container.projectManager.createTask(
-          projectId,
-          title.trim(),
-          safeCategory,
-          safePriority
-        );
+        await container.projectManager.createTask(projectId, {
+          title: title.trim(),
+          category: safeCategory,
+          priority: safePriority,
+          dueDate: Number.isFinite(dueDate) ? dueDate : undefined,
+        });
+        container.onRefreshNeeded?.();
       }
     ),
 
@@ -71,11 +79,13 @@ export function registerTaskCommands(
         return;
       }
       await container.projectManager.updateTask(task);
+      container.onRefreshNeeded?.();
     }),
 
     vscode.commands.registerCommand('projectManagerPro.deleteTask', async (taskId?: string) => {
       if (!taskId || typeof taskId !== 'string') return;
       await container.projectManager.deleteTask(taskId);
+      container.onRefreshNeeded?.();
     }),
 
     vscode.commands.registerCommand(
@@ -83,8 +93,9 @@ export function registerTaskCommands(
       async (taskIds?: string[]) => {
         if (!taskIds || !Array.isArray(taskIds) || taskIds.length === 0) return;
         const validIds = taskIds.filter((id) => typeof id === 'string' && id.length > 0);
-        if (validIds.length === 0) return;
+        if (!(await confirmTaskDeletion(validIds.length))) return;
         await container.projectManager.batchDeleteTasks(validIds);
+        container.onRefreshNeeded?.();
       }
     ),
 
@@ -99,6 +110,7 @@ export function registerTaskCommands(
         const validIds = taskIds.filter((id) => typeof id === 'string' && id.length > 0);
         if (validIds.length === 0) return;
         await container.projectManager.batchUpdateTaskStatus(validIds, status);
+        container.onRefreshNeeded?.();
       }
     ),
   ];

@@ -161,9 +161,27 @@ export async function activate(context: vscode.ExtensionContext) {
   const commandDisposables = registerAllCommands(context, container);
   context.subscriptions.push(...commandDisposables);
 
-  const data = container.projectManager.getStorageData();
-  container.reminderSystem.refreshReminders(data.tasks);
-  container.reminderSystem.startPolling(() => container.projectManager.getStorageData().tasks);
+  container.reminderSystem.onViewTask = async (task) => {
+    await vscode.commands.executeCommand('projectManagerPro.focus');
+    messageQueue.enqueue({
+      type: 'focusTask',
+      data: { projectId: task.projectId, taskId: task.id },
+    });
+  };
+  const startReminders = () =>
+    container.reminderSystem.startPolling(() => container.projectManager.getStorageData().tasks);
+  startReminders();
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (
+        ['enableReminders', 'reminderAdvanceHours', 'reminderIntervalMinutes'].some((key) =>
+          event.affectsConfiguration('projectManagerPro.' + key)
+        )
+      )
+        startReminders();
+      if (event.affectsConfiguration('projectManagerPro.compactView')) provider.refresh();
+    })
+  );
 
   vscode.commands.executeCommand('projectManagerPro.autoMatchWorkspace');
 
@@ -197,8 +215,8 @@ class ProjectManagerWebviewProvider implements vscode.WebviewViewProvider {
     const messageDisposable = webviewView.webview.onDidReceiveMessage(
       async (message: WebviewMessage) => {
         if (message.type === 'ready') {
-          messageQueue.flush();
           this.refresh();
+          messageQueue.flush();
           return;
         }
         const response = await this.handleMessage(message);
@@ -290,9 +308,14 @@ class ProjectManagerWebviewProvider implements vscode.WebviewViewProvider {
   }
 
   private pathCheckGeneration = 0;
+  private scheduledTasks?: Task[];
 
   refresh(): void {
     const data = this.container.projectManager.getStorageData();
+    if (this.scheduledTasks !== data.tasks) {
+      this.container.reminderSystem.refreshReminders(data.tasks);
+      this.scheduledTasks = data.tasks;
+    }
 
     const matches = currentProjects(data.projects);
 

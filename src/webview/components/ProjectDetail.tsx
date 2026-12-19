@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Project,
   Task,
@@ -16,6 +16,11 @@ import {
   PROJECT_ICONS,
 } from '../../types';
 import { useT } from '../hooks/useT';
+import { useDraftSave } from '../hooks/useDraftSave';
+import { dateInputValue, parseDueDate } from '../../utils/dueDate';
+import { withMilestoneProgress } from '../../utils/milestoneProgress';
+import { validateNote } from '../../utils/noteValidation';
+import { DueDateInput, TaskDeadline } from './TaskDeadline';
 
 type DetailTab = 'overview' | 'tasks' | 'milestones' | 'changelog' | 'notes';
 
@@ -82,6 +87,7 @@ const MILESTONE_STATUS_LABEL_KEYS: Record<string, string> = {
 };
 
 interface ProjectDetailProps {
+  focusTask?: { projectId: string; taskId: string };
   project: Project;
   tasks: Task[];
   milestones: Milestone[];
@@ -97,8 +103,9 @@ interface ProjectDetailProps {
     projectId: string,
     title: string,
     category: TaskCategory,
-    priority: TaskPriority
-  ) => void;
+    priority: TaskPriority,
+    dueDate?: number
+  ) => Promise<void>;
   onUpdateTask: (task: Task) => void;
   onDeleteTask: (taskId: string) => void;
   onBatchDeleteTasks: (taskIds: string[]) => void;
@@ -107,18 +114,20 @@ interface ProjectDetailProps {
     projectId: string,
     title: string,
     description?: string,
-    dueDate?: number
-  ) => void;
-  onUpdateMilestone: (milestone: Milestone) => void;
+    dueDate?: number,
+    taskIds?: string[]
+  ) => Promise<void>;
+  onUpdateMilestone: (milestone: Milestone) => Promise<void>;
   onDeleteMilestone: (milestoneId: string) => void;
   onCreateChangelog: (projectId: string, version: string, changes: Partial<ChangelogEntry>) => void;
   onDeleteChangelog: (changelogId: string) => void;
-  onCreateNote: (projectId: string, title: string, content: string) => void;
-  onUpdateNote: (note: Note) => void;
+  onCreateNote: (projectId: string, title: string, content: string) => Promise<void>;
+  onUpdateNote: (note: Note) => Promise<void>;
   onDeleteNote: (noteId: string) => void;
 }
 
 export default function ProjectDetail({
+  focusTask,
   project,
   tasks,
   milestones,
@@ -145,6 +154,9 @@ export default function ProjectDetail({
   onDeleteNote,
 }: ProjectDetailProps) {
   const [activeTab, setActiveTab] = useState<DetailTab>('overview');
+  useEffect(() => {
+    if (focusTask?.projectId === project.id) setActiveTab('tasks');
+  }, [focusTask, project.id]);
   const [showLifecyclePicker, setShowLifecyclePicker] = useState(false);
   const t = useT();
 
@@ -153,8 +165,11 @@ export default function ProjectDetail({
     [tasks, project.id]
   );
   const projectMilestones = useMemo(
-    () => milestones.filter((m) => m.projectId === project.id),
-    [milestones, project.id]
+    () =>
+      milestones
+        .filter((m) => m.projectId === project.id)
+        .map((m) => withMilestoneProgress(m, projectTasks)),
+    [milestones, project.id, projectTasks]
   );
   const projectChangelog = useMemo(
     () => changelog.filter((c) => c.projectId === project.id),
@@ -344,6 +359,7 @@ export default function ProjectDetail({
         {activeTab === 'tasks' && (
           <TasksTab
             project={project}
+            focusTask={focusTask}
             tasksByStatus={tasksByStatus}
             onCreateTask={onCreateTask}
             onUpdateTask={onUpdateTask}
@@ -556,6 +572,7 @@ function OverviewTab({
 
 function TasksTab({
   project,
+  focusTask,
   tasksByStatus,
   onCreateTask,
   onUpdateTask,
@@ -564,13 +581,15 @@ function TasksTab({
   onBatchUpdateTaskStatus,
 }: {
   project: Project;
+  focusTask: ProjectDetailProps['focusTask'];
   tasksByStatus: Record<TaskStatus, Task[]>;
   onCreateTask: (
     projectId: string,
     title: string,
     category: TaskCategory,
-    priority: TaskPriority
-  ) => void;
+    priority: TaskPriority,
+    dueDate?: number
+  ) => Promise<void>;
   onUpdateTask: (task: Task) => void;
   onDeleteTask: (taskId: string) => void;
   onBatchDeleteTasks: (taskIds: string[]) => void;
@@ -580,15 +599,26 @@ function TasksTab({
   const [newCategory, setNewCategory] = useState<TaskCategory>('feature');
   const [newPriority, setNewPriority] = useState<TaskPriority>('medium');
   const [showForm, setShowForm] = useState(false);
+  const { save, error, saving, clearError } = useDraftSave();
+  const [dueDate, setDueDate] = useState('');
+  const focusTarget = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    focusTarget.current?.focus();
+    focusTarget.current?.scrollIntoView?.({ block: 'center' });
+  }, [focusTask]);
   const [openDropdown, setOpenDropdown] = useState<string | null>(null);
   const [isSelectMode, setIsSelectMode] = useState(false);
   const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(new Set());
   const [batchStatus, setBatchStatus] = useState<TaskStatus>('todo');
   const t = useT();
 
-  const handleAdd = () => {
+  const handleAdd = async () => {
     if (newTitle.trim()) {
-      onCreateTask(project.id, newTitle.trim(), newCategory, newPriority);
+      const ok = await save(() =>
+        onCreateTask(project.id, newTitle.trim(), newCategory, newPriority, parseDueDate(dueDate))
+      );
+      if (!ok) return;
+      setDueDate('');
       setNewTitle('');
       setShowForm(false);
     }
@@ -665,7 +695,7 @@ function TasksTab({
             {t('webview.task.newTask')}
           </button>
         ) : (
-          <div className="add-task-form">
+          <fieldset className="add-task-form" disabled={saving}>
             <input
               type="text"
               className="task-input"
@@ -699,6 +729,12 @@ function TasksTab({
                 ))}
               </select>
             </div>
+            <DueDateInput value={dueDate} onChange={setDueDate} />
+            {error && (
+              <p className="draft-error" role="alert">
+                {error}
+              </p>
+            )}
             <div className="task-form-actions">
               <button className="btn-primary" onClick={handleAdd}>
                 {t('webview.task.create')}
@@ -708,12 +744,14 @@ function TasksTab({
                 onClick={() => {
                   setShowForm(false);
                   setNewTitle('');
+                  setDueDate('');
+                  clearError();
                 }}
               >
                 {t('webview.detail.cancel')}
               </button>
             </div>
-          </div>
+          </fieldset>
         )}
         <button
           className={`manage-toggle-btn ${isSelectMode ? 'active' : ''}`}
@@ -797,7 +835,12 @@ function TasksTab({
             </div>
             <div className="task-list">
               {group.map((task) => (
-                <div key={task.id} className="task-item">
+                <div
+                  key={task.id}
+                  className="task-item"
+                  tabIndex={-1}
+                  ref={focusTask?.taskId === task.id ? focusTarget : undefined}
+                >
                   <div className="task-main">
                     {isSelectMode && (
                       <input
@@ -879,6 +922,11 @@ function TasksTab({
                       </svg>
                     </button>
                   </div>
+                  {!isSelectMode && (
+                    <div className="task-deadline-row">
+                      <TaskDeadline task={task} onUpdate={onUpdateTask} />
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -892,6 +940,88 @@ function TasksTab({
         </div>
       )}
     </div>
+  );
+}
+
+function MilestoneEditor({
+  tasks,
+  milestone,
+  onSave,
+  onClose,
+}: {
+  tasks: Task[];
+  milestone?: Milestone;
+  onSave: (
+    title: string,
+    description: string,
+    dueDate: number | undefined,
+    taskIds: string[]
+  ) => Promise<void>;
+  onClose: () => void;
+}) {
+  const t = useT();
+  const [title, setTitle] = useState(milestone?.title ?? '');
+  const [description, setDescription] = useState(milestone?.description ?? '');
+  const [dueDate, setDueDate] = useState(dateInputValue(milestone?.dueDate));
+  const [taskIds, setTaskIds] = useState(milestone?.taskIds ?? []);
+  const { save, error, saving } = useDraftSave();
+  const handleSave = async () => {
+    const due =
+      dueDate === dateInputValue(milestone?.dueDate) ? milestone?.dueDate : parseDueDate(dueDate);
+    if (await save(() => onSave(title.trim(), description.trim(), due, taskIds))) onClose();
+  };
+  return (
+    <fieldset className="add-milestone-form" disabled={saving}>
+      <input
+        type="text"
+        className="task-input"
+        placeholder={t('webview.milestone.titlePlaceholder')}
+        value={title}
+        onChange={(e) => setTitle(e.target.value)}
+        autoFocus
+      />
+      <textarea
+        className="note-textarea"
+        placeholder={t('webview.milestone.descPlaceholder')}
+        value={description}
+        onChange={(e) => setDescription(e.target.value)}
+        rows={2}
+      />
+      <DueDateInput value={dueDate} onChange={setDueDate} />
+      {tasks.length > 0 && (
+        <fieldset className="milestone-task-links">
+          <legend>{t('webview.milestone.linkTasks')}</legend>
+          {tasks.map((task) => (
+            <label key={task.id}>
+              <input
+                type="checkbox"
+                checked={taskIds.includes(task.id)}
+                onChange={(event) => {
+                  const checked = event.target.checked;
+                  setTaskIds((ids) =>
+                    checked ? [...ids, task.id] : ids.filter((id) => id !== task.id)
+                  );
+                }}
+              />
+              <span>{task.title}</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {error && (
+        <p className="draft-error" role="alert">
+          {error}
+        </p>
+      )}
+      <div className="task-form-actions">
+        <button className="btn-primary" disabled={!title.trim()} onClick={handleSave}>
+          {t(milestone ? 'webview.detail.save' : 'webview.task.create')}
+        </button>
+        <button className="btn-secondary" onClick={onClose}>
+          {t('webview.detail.cancel')}
+        </button>
+      </div>
+    </fieldset>
   );
 }
 
@@ -910,31 +1040,16 @@ function MilestonesTab({
     projectId: string,
     title: string,
     description?: string,
-    dueDate?: number
-  ) => void;
+    dueDate?: number,
+    taskIds?: string[]
+  ) => Promise<void>;
   onDeleteMilestone: (milestoneId: string) => void;
-  onUpdateMilestone: (milestone: Milestone) => void;
+  onUpdateMilestone: (milestone: Milestone) => Promise<void>;
 }) {
   const [showForm, setShowForm] = useState(false);
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [dueDate, setDueDate] = useState('');
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [statusError, setStatusError] = useState('');
   const t = useT();
-
-  const handleAdd = () => {
-    if (title.trim()) {
-      const due = dueDate ? new Date(dueDate).getTime() : undefined;
-      onCreateMilestone(project.id, title.trim(), description.trim() || undefined, due);
-      setTitle('');
-      setDescription('');
-      setDueDate('');
-      setShowForm(false);
-    }
-  };
-
-  const getLinkedTaskCount = (taskIds: string[]) => {
-    return taskIds.filter((id) => tasks.some((t) => t.id === id)).length;
-  };
 
   return (
     <div className="milestones-tab">
@@ -942,114 +1057,108 @@ function MilestonesTab({
         <button
           className="btn-primary add-entity-btn"
           onClick={() => setShowForm(true)}
+          disabled={!!editingId}
           data-tip={t('webview.milestone.createTip')}
         >
           {t('webview.milestone.new')}
         </button>
       ) : (
-        <div className="add-milestone-form">
-          <input
-            type="text"
-            className="task-input"
-            placeholder={t('webview.milestone.titlePlaceholder')}
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            autoFocus
-          />
-          <textarea
-            className="note-textarea"
-            placeholder={t('webview.milestone.descPlaceholder')}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            rows={2}
-          />
-          <input
-            type="date"
-            className="task-input"
-            value={dueDate}
-            onChange={(e) => setDueDate(e.target.value)}
-          />
-          <div className="task-form-actions">
-            <button className="btn-primary" onClick={handleAdd}>
-              {t('webview.task.create')}
-            </button>
-            <button
-              className="btn-secondary"
-              onClick={() => {
-                setShowForm(false);
-                setTitle('');
-                setDescription('');
-                setDueDate('');
-              }}
-            >
-              {t('webview.detail.cancel')}
-            </button>
-          </div>
-        </div>
+        <MilestoneEditor
+          tasks={tasks}
+          onSave={(...args) => onCreateMilestone(project.id, ...args)}
+          onClose={() => setShowForm(false)}
+        />
       )}
 
+      {statusError && (
+        <p className="draft-error" role="alert">
+          {statusError}
+        </p>
+      )}
       {milestones.length === 0 ? (
         <div className="empty-section">
           <p>{t('webview.milestone.noMilestonesCreate')}</p>
         </div>
       ) : (
         <div className="milestones-list">
-          {milestones.map((ms) => (
-            <div key={ms.id} className="milestone-item">
-              <div className="milestone-header">
-                <span className={`milestone-status-dot ${ms.status}`} />
-                <h4 className="milestone-title">{ms.title}</h4>
-                <span
-                  className="milestone-status-badge"
-                  data-tip={t(
-                    'webview.milestone.statusTip',
-                    t(MILESTONE_STATUS_LABEL_KEYS[ms.status] || ms.status)
-                  )}
-                  style={{ cursor: 'pointer' }}
-                  onClick={() => {
-                    const statusCycle: Milestone['status'][] = [
-                      'upcoming',
-                      'in_progress',
-                      'completed',
-                      'overdue',
-                    ];
-                    const nextIdx = (statusCycle.indexOf(ms.status) + 1) % statusCycle.length;
-                    onUpdateMilestone({ ...ms, status: statusCycle[nextIdx] });
-                  }}
-                >
-                  {t(MILESTONE_STATUS_LABEL_KEYS[ms.status] || ms.status)}
-                </span>
-                <button
-                  className="task-delete-btn"
-                  onClick={() => onDeleteMilestone(ms.id)}
-                  data-tip={t('webview.milestone.deleteTip')}
-                >
-                  <svg viewBox="0 0 16 16" fill="currentColor">
-                    <path d="M8 0C3.58 0 0 3.58 0 8C0 12.42 3.58 16 8 16C12.42 16 16 12.42 16 8C16 3.58 12.42 0 8 0ZM11.71 10.29L10.29 11.71L8 9.41L5.71 11.71L4.29 10.29L6.59 8L4.29 5.71L5.71 4.29L8 6.59L10.29 4.29L11.71 5.71L9.41 8L11.71 10.29Z" />
-                  </svg>
-                </button>
-              </div>
-              {ms.description && <p className="milestone-desc">{ms.description}</p>}
-              <div className="milestone-progress">
-                <div className="progress-bar-track">
-                  <div className="progress-bar-fill" style={{ width: `${ms.progress}%` }} />
+          {milestones.map((ms) =>
+            editingId === ms.id ? (
+              <MilestoneEditor
+                key={ms.id}
+                milestone={ms}
+                tasks={tasks}
+                onSave={(title, description, dueDate, taskIds) =>
+                  onUpdateMilestone({ ...ms, title, description, dueDate, taskIds })
+                }
+                onClose={() => setEditingId(null)}
+              />
+            ) : (
+              <div key={ms.id} className="milestone-item">
+                <div className="milestone-header">
+                  <span className={`milestone-status-dot ${ms.status}`} />
+                  <h4 className="milestone-title">{ms.title}</h4>
+                  <button
+                    className="milestone-status-badge"
+                    data-tip={t(
+                      'webview.milestone.statusTip',
+                      t(MILESTONE_STATUS_LABEL_KEYS[ms.status] || ms.status)
+                    )}
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => {
+                      const statusCycle: Milestone['status'][] = [
+                        'upcoming',
+                        'in_progress',
+                        'completed',
+                        'overdue',
+                      ];
+                      const nextIdx = (statusCycle.indexOf(ms.status) + 1) % statusCycle.length;
+                      setStatusError('');
+                      onUpdateMilestone({ ...ms, status: statusCycle[nextIdx] }).catch((error) => {
+                        setStatusError(String(error));
+                      });
+                    }}
+                  >
+                    {t(MILESTONE_STATUS_LABEL_KEYS[ms.status] || ms.status)}
+                  </button>
+                  <button
+                    className="task-delete-btn"
+                    onClick={() => onDeleteMilestone(ms.id)}
+                    data-tip={t('webview.milestone.deleteTip')}
+                  >
+                    <svg viewBox="0 0 16 16" fill="currentColor">
+                      <path d="M8 0C3.58 0 0 3.58 0 8C0 12.42 3.58 16 8 16C12.42 16 16 12.42 16 8C16 3.58 12.42 0 8 0ZM11.71 10.29L10.29 11.71L8 9.41L5.71 11.71L4.29 10.29L6.59 8L4.29 5.71L5.71 4.29L8 6.59L10.29 4.29L11.71 5.71L9.41 8L11.71 10.29Z" />
+                    </svg>
+                  </button>
                 </div>
-                <span className="progress-label">
-                  {t('webview.milestone.tasksProgress', ms.completedTasks, ms.totalTasks)}
-                </span>
-              </div>
-              <div className="milestone-meta">
-                <span className="milestone-linked">
-                  {t('webview.milestone.linkedTasks', getLinkedTaskCount(ms.taskIds))}
-                </span>
-                {ms.dueDate && (
-                  <span className="milestone-due">
-                    {t('webview.milestone.due', new Date(ms.dueDate).toLocaleDateString())}
+                {ms.description && <p className="milestone-desc">{ms.description}</p>}
+                <div className="milestone-progress">
+                  <div className="progress-bar-track">
+                    <div className="progress-bar-fill" style={{ width: `${ms.progress}%` }} />
+                  </div>
+                  <span className="progress-label">
+                    {t('webview.milestone.tasksProgress', ms.completedTasks, ms.totalTasks)}
                   </span>
-                )}
+                </div>
+                <div className="milestone-meta">
+                  <span className="milestone-linked">
+                    {t('webview.milestone.linkedTasks', ms.taskIds.length)}
+                  </span>
+                  <button
+                    className="milestone-edit"
+                    disabled={showForm || !!editingId}
+                    onClick={() => setEditingId(ms.id)}
+                  >
+                    {t('webview.milestone.edit')}
+                  </button>
+                  {ms.dueDate != null && (
+                    <span className="milestone-due">
+                      {t('webview.milestone.due', new Date(ms.dueDate).toLocaleDateString())}
+                    </span>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            )
+          )}
         </div>
       )}
     </div>
@@ -1272,8 +1381,8 @@ function NotesTab({
 }: {
   project: Project;
   notes: Note[];
-  onCreateNote: (projectId: string, title: string, content: string) => void;
-  onUpdateNote: (note: Note) => void;
+  onCreateNote: (projectId: string, title: string, content: string) => Promise<void>;
+  onUpdateNote: (note: Note) => Promise<void>;
   onDeleteNote: (noteId: string) => void;
 }) {
   const [showForm, setShowForm] = useState(false);
@@ -1283,13 +1392,17 @@ function NotesTab({
   const [editContent, setEditContent] = useState('');
   const t = useT();
 
-  const handleAdd = () => {
-    if (newTitle.trim()) {
-      onCreateNote(project.id, newTitle.trim(), newContent);
-      setNewTitle('');
-      setNewContent('');
-      setShowForm(false);
-    }
+  const { save, saving, error, clearError } = useDraftSave();
+
+  const handleAdd = async () => {
+    const ok = await save(
+      () => onCreateNote(project.id, newTitle.trim(), newContent),
+      validateNote(newTitle, newContent, t)
+    );
+    if (!ok) return;
+    setNewTitle('');
+    setNewContent('');
+    setShowForm(false);
   };
 
   return (
@@ -1297,13 +1410,14 @@ function NotesTab({
       {!showForm ? (
         <button
           className="btn-primary add-entity-btn"
+          disabled={!!editingNote}
           onClick={() => setShowForm(true)}
           data-tip={t('webview.note.createTip')}
         >
           {t('webview.note.new')}
         </button>
       ) : (
-        <div className="note-form">
+        <fieldset className="note-form" disabled={saving}>
           <input
             type="text"
             className="note-input"
@@ -1319,6 +1433,11 @@ function NotesTab({
             onChange={(e) => setNewContent(e.target.value)}
             rows={4}
           />
+          {error && (
+            <p className="draft-error" role="alert">
+              {error}
+            </p>
+          )}
           <div className="note-form-actions">
             <button className="btn-primary" onClick={handleAdd}>
               {t('webview.note.saveTip')}
@@ -1326,6 +1445,7 @@ function NotesTab({
             <button
               className="btn-secondary"
               onClick={() => {
+                clearError();
                 setShowForm(false);
                 setNewTitle('');
                 setNewContent('');
@@ -1334,7 +1454,7 @@ function NotesTab({
               {t('webview.detail.cancel')}
             </button>
           </div>
-        </div>
+        </fieldset>
       )}
 
       {notes.length === 0 ? (
@@ -1350,10 +1470,17 @@ function NotesTab({
                 <div className="note-actions">
                   <button
                     className="note-action-btn"
-                    onClick={() => {
+                    disabled={saving || showForm || (!!editingNote && editingNote !== note.id)}
+                    aria-label={t(
+                      editingNote === note.id ? 'webview.note.saveTip' : 'webview.note.editTip'
+                    )}
+                    onClick={async () => {
                       if (editingNote === note.id) {
-                        onUpdateNote({ ...note, content: editContent });
-                        setEditingNote(null);
+                        const ok = await save(
+                          () => onUpdateNote({ ...note, content: editContent }),
+                          validateNote(note.title, editContent, t)
+                        );
+                        if (ok) setEditingNote(null);
                       } else {
                         setEditingNote(note.id);
                         setEditContent(note.content);
@@ -1377,6 +1504,7 @@ function NotesTab({
                   </button>
                   <button
                     className="note-action-btn danger"
+                    disabled={editingNote === note.id}
                     onClick={() => onDeleteNote(note.id)}
                     data-tip={t('webview.note.deleteTip')}
                   >
@@ -1387,13 +1515,31 @@ function NotesTab({
                 </div>
               </div>
               {editingNote === note.id ? (
-                <textarea
-                  className="note-edit-textarea"
-                  value={editContent}
-                  onChange={(e) => setEditContent(e.target.value)}
-                  rows={4}
-                  autoFocus
-                />
+                <>
+                  <textarea
+                    disabled={saving}
+                    className="note-edit-textarea"
+                    value={editContent}
+                    onChange={(e) => setEditContent(e.target.value)}
+                    rows={4}
+                    autoFocus
+                  />
+                  {error && (
+                    <p className="draft-error" role="alert">
+                      {error}
+                    </p>
+                  )}
+                  <button
+                    className="btn-secondary btn-sm"
+                    disabled={saving}
+                    onClick={() => {
+                      clearError();
+                      setEditingNote(null);
+                    }}
+                  >
+                    {t('webview.detail.cancel')}
+                  </button>
+                </>
               ) : (
                 <p className="note-content">{note.content || t('webview.note.noContent')}</p>
               )}

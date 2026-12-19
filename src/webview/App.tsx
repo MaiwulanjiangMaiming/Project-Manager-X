@@ -5,7 +5,7 @@
  */
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { Project, Task, TaskStatus, Milestone, Note, Tag, WebviewMessage } from '../types';
+import { Project, Task, TaskStatus, Tag, WebviewMessage } from '../types';
 import { useProjectStore } from './store/useProjectStore';
 import { rpc } from './rpc/webviewRPC';
 import SearchBar from './components/SearchBar';
@@ -69,6 +69,7 @@ export default function App() {
   const [draggedProjectId, setDraggedProjectId] = useState<string | null>(null);
   const [showSettingsPanel, setShowSettingsPanel] = useState(false);
   const [inputSearchValue, setInputSearchValue] = useState('');
+  const [focusTask, setFocusTask] = useState<{ projectId: string; taskId: string }>();
 
   const filteredProjects = useMemo(() => {
     let result = [...projects];
@@ -145,6 +146,11 @@ export default function App() {
         loadState(message.data);
         setLoading(false);
       }
+      if (message.type === 'focusTask') {
+        exitManageMode();
+        selectProject(message.data.projectId);
+        setFocusTask(message.data);
+      }
       if (message.type === 'themeChange') {
         const kind = message.data.kind;
         const isDark = kind === 2 || kind === 3; // dark or high contrast dark
@@ -164,7 +170,7 @@ export default function App() {
     window.addEventListener('message', handler);
     rpc.send('ready');
     return () => window.removeEventListener('message', handler);
-  }, [loadState, setLoading]);
+  }, [loadState, setLoading, selectProject, exitManageMode]);
 
   const debouncedSetSearchQuery = useMemo(
     () => debounce((q: string) => setSearchQuery(q), 300),
@@ -294,13 +300,6 @@ export default function App() {
     sendMessage('importFromProjectManager');
   }, [sendMessage]);
 
-  const handleCreateTask = useCallback(
-    (projectId: string, task: Partial<Task>) => {
-      sendMessage('createTask', { projectId, ...task });
-    },
-    [sendMessage]
-  );
-
   const handleUpdateTask = useCallback(
     (task: Task) => {
       sendMessage('updateTask', { task });
@@ -329,13 +328,6 @@ export default function App() {
     [sendMessage]
   );
 
-  const handleUpdateMilestone = useCallback(
-    (milestone: Milestone) => {
-      sendMessage('updateMilestone', { milestone });
-    },
-    [sendMessage]
-  );
-
   const handleDeleteMilestone = useCallback(
     (milestoneId: string) => {
       sendMessage('deleteMilestone', { milestoneId });
@@ -346,20 +338,6 @@ export default function App() {
   const handleDeleteChangelog = useCallback(
     (entryId: string) => {
       sendMessage('deleteChangelog', { changelogId: entryId });
-    },
-    [sendMessage]
-  );
-
-  const handleCreateNote = useCallback(
-    (projectId: string, title: string, content: string) => {
-      sendMessage('createNote', { projectId, title, content });
-    },
-    [sendMessage]
-  );
-
-  const handleUpdateNote = useCallback(
-    (note: Note) => {
-      sendMessage('updateNote', { note });
     },
     [sendMessage]
   );
@@ -383,6 +361,7 @@ export default function App() {
   }, [setShowGlobalTasks]);
 
   const handleBackToList = useCallback(() => {
+    setFocusTask(undefined);
     selectProject(null);
     setShowGlobalTasks(false);
     exitManageMode();
@@ -418,8 +397,14 @@ export default function App() {
         <GlobalTaskView
           tasks={tasks}
           projects={projects}
-          onCreateTask={(projectId, title, category, priority) =>
-            handleCreateTask(projectId, { title, category, priority })
+          onCreateTask={(projectId, title, category, priority, dueDate) =>
+            rpc.call<'createTask', void>('createTask', {
+              projectId,
+              title,
+              category,
+              priority,
+              dueDate,
+            })
           }
           onUpdateTask={handleUpdateTask}
           onDeleteTask={handleDeleteTask}
@@ -433,6 +418,8 @@ export default function App() {
     if (selectedProjectData) {
       return (
         <ProjectDetail
+          key={selectedProjectData.id}
+          focusTask={focusTask}
           project={selectedProjectData}
           onCopyAIContext={(projectId) => sendMessage('copyAIContext', { projectId })}
           tasks={tasks}
@@ -444,24 +431,40 @@ export default function App() {
           onBack={handleBackToList}
           onOpenProject={handleOpenProject}
           onUpdateProject={handleUpdateProject}
-          onCreateTask={(projectId, title, category, priority) =>
-            sendMessage('createTask', { projectId, title, category, priority })
+          onCreateTask={(projectId, title, category, priority, dueDate) =>
+            rpc.call<'createTask', void>('createTask', {
+              projectId,
+              title,
+              category,
+              priority,
+              dueDate,
+            })
           }
           onUpdateTask={handleUpdateTask}
           onDeleteTask={handleDeleteTask}
           onBatchDeleteTasks={handleBatchDeleteTasks}
           onBatchUpdateTaskStatus={handleBatchUpdateTaskStatus}
-          onCreateMilestone={(projectId, title, description, dueDate) =>
-            sendMessage('createMilestone', { projectId, title, description, dueDate })
+          onCreateMilestone={(projectId, title, description, dueDate, taskIds) =>
+            rpc.call<'createMilestone', void>('createMilestone', {
+              projectId,
+              title,
+              description,
+              dueDate,
+              taskIds,
+            })
           }
-          onUpdateMilestone={handleUpdateMilestone}
+          onUpdateMilestone={(milestone) =>
+            rpc.call<'updateMilestone', void>('updateMilestone', { milestone })
+          }
           onDeleteMilestone={handleDeleteMilestone}
           onCreateChangelog={(projectId, version, changes) =>
             sendMessage('createChangelog', { projectId, version, ...changes })
           }
           onDeleteChangelog={handleDeleteChangelog}
-          onCreateNote={handleCreateNote}
-          onUpdateNote={handleUpdateNote}
+          onCreateNote={(projectId, title, content) =>
+            rpc.call<'createNote', void>('createNote', { projectId, title, content })
+          }
+          onUpdateNote={(note) => rpc.call<'updateNote', void>('updateNote', { note })}
           onDeleteNote={handleDeleteNote}
         />
       );
