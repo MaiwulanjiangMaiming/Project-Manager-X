@@ -10,6 +10,9 @@ type TranslationKey = string;
 type TranslationMap = Record<TranslationKey, string>;
 
 const en: TranslationMap = {
+  'storage.conflict': 'Another window changed the same data. Refresh and try again.',
+  'storage.busy': 'Another save is in progress. Please try again shortly.',
+  'storage.backupFailed': 'Could not create a backup. Save cancelled.',
   'ai.copyContext': 'Copy AI context',
   'ai.selectProject': 'Select a project to copy its AI context',
   'ai.projectNotFound': 'Project not found',
@@ -34,6 +37,8 @@ const en: TranslationMap = {
   'project.metadataValidationFailed':
     'Project Manager X: metadata.json validation failed. Using previous data.',
   'project.noWorkspace': 'No workspace folder open',
+  'project.unsupportedUri': 'Unsupported or incomplete workspace address: {0}',
+  'project.addFailed': 'Could not add "{0}" to this workspace.',
   'project.alreadySaved': 'Selected workspace folder(s) already saved',
   'project.noProjectsSaved': 'No projects saved yet',
   'project.noProjectsExport': 'No projects to export',
@@ -428,6 +433,8 @@ const zh: TranslationMap = {
   'project.metadataReadFailed': 'Project Manager X：读取 metadata.json 失败（尝试 {0} 次）。({1})',
   'project.metadataValidationFailed': 'Project Manager X：metadata.json 验证失败，使用之前的数据。',
   'project.noWorkspace': '没有打开的工作区文件夹',
+  'project.unsupportedUri': '工作区地址不完整或暂不支持：{0}',
+  'project.addFailed': '无法将“{0}”添加到当前工作区。',
   'project.alreadySaved': '所选工作区文件夹已保存',
   'project.noProjectsSaved': '尚未保存任何项目',
   'project.noProjectsExport': '没有可导出的项目',
@@ -790,6 +797,9 @@ const zh: TranslationMap = {
   'webview.time.monthsAgoFull': '{0} 个月前',
 
   // Import
+  'storage.conflict': '另一个窗口修改了同一条数据，请刷新后重试。',
+  'storage.busy': '正在保存数据，请稍后重试。',
+  'storage.backupFailed': '备份失败，已取消本次保存。',
   'import.dataNotFound': '找不到 Project Manager 数据文件',
   'import.invalidFormat': '无效的 Project Manager 数据格式',
   'import.noNewProjects': '没有新项目可导入',

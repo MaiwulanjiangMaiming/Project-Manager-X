@@ -8,13 +8,13 @@ import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
-import { randomUUID } from 'crypto';
+import { withDataLock } from './dataLock';
+import { readOptional, replaceFiles } from './storageFiles';
+import { mergeStorage } from './mergeStorage';
 import { z } from 'zod';
 import {
   StorageData,
   Project,
-  ProjectType,
-  ProjectLifecycle,
   Tag,
   Settings,
   Task,
@@ -29,23 +29,6 @@ import {
 import { runMigrations } from './migrations';
 import { BackupManager } from './backup';
 import { t } from './i18n';
-
-interface RawProject {
-  id?: string;
-  name?: string;
-  path?: string;
-  rootPath?: string;
-  description?: string;
-  nature?: Project['nature'];
-  tags?: string[];
-  enabled?: boolean;
-  lastOpened?: number;
-  type?: string;
-  lifecycle?: string;
-  lifecycleOverride?: string;
-  remote?: Project['remote'];
-  health?: Project['health'];
-}
 
 interface StoredMetadata {
   tasks?: Task[];
@@ -98,23 +81,53 @@ const ProjectSchema = z.object({
   lifecycle: z.string().default('active'),
   lifecycleOverride: z.string().optional(),
   remote: RemoteSchema,
-  health: z.any().optional(),
+  health: z.unknown().optional(),
 });
 
 const ProjectsFileSchema = z.array(ProjectSchema);
 
+const records = z.array(z.object({ id: z.string().min(1) }).passthrough()).optional();
 const MetadataSchema = z
   .object({
-    tasks: z.array(z.any()).optional(),
-    milestones: z.array(z.any()).optional(),
-    changelog: z.array(z.any()).optional(),
-    snapshots: z.array(z.any()).optional(),
-    notes: z.array(z.any()).optional(),
-    tags: z.array(z.any()).optional(),
-    settings: z.record(z.any()).optional(),
-    dataVersion: z.number().optional(),
+    tasks: records,
+    milestones: records,
+    changelog: records,
+    snapshots: records,
+    notes: records,
+    tags: records,
+    settings: z.record(z.unknown()).optional(),
+    dataVersion: z.number().int().min(0).max(DATA_VERSION).optional(),
   })
   .passthrough();
+
+function parseProjects(text?: string): Project[] {
+  if (text === undefined) return [];
+  return ProjectsFileSchema.parse(JSON.parse(text)).map((item) => ({
+    ...item,
+    lastOpened: item.lastOpened ?? 0,
+  })) as Project[];
+}
+
+function withDefaults(projects: Project[], metadata: StoredMetadata): StorageData {
+  return {
+    projects,
+    tasks: metadata.tasks ?? [],
+    milestones: metadata.milestones ?? [],
+    changelog: metadata.changelog ?? [],
+    snapshots: metadata.snapshots ?? [],
+    notes: metadata.notes ?? [],
+    tags: metadata.tags ?? [...DEFAULT_TAGS],
+    settings: { ...DEFAULT_SETTINGS, ...metadata.settings },
+  };
+}
+
+function serializeMetadata(data: StorageData, original?: StoredMetadata): string {
+  return JSON.stringify(
+    { ...original, ...data, projects: undefined, dataVersion: DATA_VERSION },
+    null,
+    2
+  );
+}
 
 export class Storage {
   private cache: StorageData | null = null;
@@ -158,8 +171,22 @@ export class Storage {
    */
   async init(): Promise<void> {
     if (this.initialized) return;
-    this.cache = await this.getDataInnerAsync();
+    const [rawProjects, rawMetadata] = await this.readPair();
+    this.cache = this.initialData(rawProjects, rawMetadata);
     this.initialized = true;
+    const legacy = this.context.globalState.get<StoredMetadata>(STORAGE_KEY);
+    try {
+      const version = this.parseMetadata(rawMetadata).dataVersion;
+      if (
+        (rawMetadata === undefined && legacy) ||
+        (version !== undefined && version < DATA_VERSION)
+      ) {
+        await this.migrateIfNeeded();
+      }
+    } catch {
+      // Invalid or read-only files remain untouched. A later save validates
+      // again before it is allowed to replace either file.
+    }
   }
 
   setBackupManager(bm: BackupManager): void {
@@ -174,139 +201,55 @@ export class Storage {
     return this.metadataFilePath;
   }
 
-  // ─── Projects file ──────────────────────────────────────────────
-
-  private async loadProjectsFromFileAsync(): Promise<Project[]> {
-    try {
-      await fs.promises.access(this.projectsFilePath);
-    } catch {
-      return [];
-    }
-    try {
-      const content = await fs.promises.readFile(this.projectsFilePath, 'utf-8');
-      const raw = JSON.parse(content);
-      if (!Array.isArray(raw)) return [];
-
-      const result = ProjectsFileSchema.safeParse(raw);
-      if (!result.success) {
-        vscode.window.showErrorMessage(t('project.validationFailed'));
-        return [];
-      }
-
-      return result.data.map((item: RawProject) => ({
-        id: item.id || Date.now().toString(),
-        name: item.name || '',
-        path: item.path || item.rootPath || '',
-        description: item.description,
-        nature: item.nature,
-        tags: item.tags || [],
-        enabled: item.enabled !== false,
-        lastOpened: item.lastOpened || 0,
-        type: (item.type || 'any') as ProjectType,
-        lifecycle: (item.lifecycle || 'active') as ProjectLifecycle,
-        lifecycleOverride: item.lifecycleOverride as ProjectLifecycle | undefined,
-        remote: item.remote,
-        health: item.health,
-      }));
-    } catch {
-      return this.cache ? this.cache.projects : [];
-    }
+  private readPair() {
+    return Promise.all([readOptional(this.projectsFilePath), readOptional(this.metadataFilePath)]);
   }
 
-  // ─── Metadata file ──────────────────────────────────────────────
-
-  private async loadMetadataFromFileAsync(): Promise<StoredMetadata> {
-    try {
-      await fs.promises.access(this.metadataFilePath);
-    } catch {
-      return {};
-    }
-    try {
-      const content = await fs.promises.readFile(this.metadataFilePath, 'utf-8');
-      const parsed = JSON.parse(content);
-      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-        throw new Error('Metadata root is not an object');
-      }
-      const result = MetadataSchema.safeParse(parsed);
-      if (!result.success) {
-        vscode.window.showErrorMessage(t('project.metadataValidationFailed'));
-        throw new Error('Metadata schema validation failed');
-      }
-      return result.data as StoredMetadata;
-    } catch {
-      return this.cache
-        ? {
-            tasks: this.cache.tasks,
-            milestones: this.cache.milestones,
-            changelog: this.cache.changelog,
-            snapshots: this.cache.snapshots,
-            notes: this.cache.notes,
-            tags: this.cache.tags,
-            settings: this.cache.settings,
-            dataVersion: DATA_VERSION,
-          }
-        : {};
-    }
+  private parseMetadata(text?: string): StoredMetadata {
+    const value =
+      text === undefined
+        ? (this.context.globalState.get<StoredMetadata>(STORAGE_KEY) ?? {})
+        : JSON.parse(text);
+    return MetadataSchema.parse(value) as StoredMetadata;
   }
 
-  /**
-   * One-time migration: if metadata.json does not exist yet but the old
-   * globalState key has data, write it to metadata.json so other IDEs can
-   * read it. After a successful write the globalState key is cleared to
-   * avoid re-migrating on the next activation.
-   */
-  private async migrateGlobalStateToFile(): Promise<void> {
+  private initialData(rawProjects?: string, rawMetadata?: string): StorageData {
+    let projects: Project[] = [];
+    let metadata: StoredMetadata = {};
     try {
-      await fs.promises.access(this.metadataFilePath);
-      return; // file already exists
+      projects = parseProjects(rawProjects);
     } catch {
-      // file doesn't exist, proceed with migration
+      vscode.window.showErrorMessage(t('project.validationFailed'));
     }
-
-    const legacy = this.context.globalState.get<StoredMetadata>(STORAGE_KEY);
-    if (!legacy || Object.keys(legacy).length === 0) return;
-
-    // Only migrate if there is real user data (not just the version stamp
-    // that getDataInner writes on first activation).
-    const hasRealData =
-      (legacy.tasks && legacy.tasks.length > 0) ||
-      (legacy.milestones && legacy.milestones.length > 0) ||
-      (legacy.changelog && legacy.changelog.length > 0) ||
-      (legacy.snapshots && legacy.snapshots.length > 0) ||
-      (legacy.notes && legacy.notes.length > 0) ||
-      (legacy.tags &&
-        legacy.tags.length > 0 &&
-        legacy.tags.some((t) => t.id !== 'personal' && t.id !== 'work' && t.id !== 'learning')) ||
-      (legacy.settings && JSON.stringify(legacy.settings) !== JSON.stringify(DEFAULT_SETTINGS));
-
-    if (!hasRealData) return;
-
     try {
-      const dir = path.dirname(this.metadataFilePath);
-      await fs.promises.mkdir(dir, { recursive: true });
-      const content = JSON.stringify(
-        {
-          tasks: legacy.tasks || [],
-          milestones: legacy.milestones || [],
-          changelog: legacy.changelog || [],
-          snapshots: legacy.snapshots || [],
-          notes: legacy.notes || [],
-          tags: legacy.tags || [...DEFAULT_TAGS],
-          settings: { ...DEFAULT_SETTINGS, ...(legacy.settings || {}) },
-          dataVersion: legacy.dataVersion || DATA_VERSION,
-        },
-        null,
-        2
-      );
-      const tmpPath = `${this.metadataFilePath}.${process.pid}.${randomUUID()}.tmp`;
-      await fs.promises.writeFile(tmpPath, content, 'utf-8');
-      await fs.promises.rename(tmpPath, this.metadataFilePath);
-      // Clear globalState to avoid re-migrating
-      await this.context.globalState.update(STORAGE_KEY, undefined);
-      vscode.window.showInformationMessage(t('project.migrated'));
+      metadata = this.parseMetadata(rawMetadata);
     } catch {
-      // Non-fatal: the next activation will try again.
+      vscode.window.showErrorMessage(t('project.metadataValidationFailed'));
     }
+    return withDefaults(projects, metadata);
+  }
+
+  // Re-check after locking. Another IDE may have completed the migration
+  // between startup and acquiring the lock.
+  private async migrateIfNeeded(): Promise<void> {
+    await withDataLock(this.projectsFilePath, async () => {
+      const [rawProjects, rawMetadata] = await this.readPair();
+      const metadata = this.parseMetadata(rawMetadata);
+      const version = metadata.dataVersion ?? DATA_VERSION;
+      const data = withDefaults(parseProjects(rawProjects), metadata);
+      if (rawMetadata !== undefined && version >= DATA_VERSION) {
+        this.cache = data;
+        return;
+      }
+      const migrated = runMigrations(data, version);
+      const content = serializeMetadata(migrated, metadata);
+      await replaceFiles([{ path: this.metadataFilePath, before: rawMetadata, after: content }]);
+      this.cache = migrated;
+      if (rawMetadata === undefined) {
+        await this.context.globalState.update(STORAGE_KEY, undefined);
+        vscode.window.showInformationMessage(t('project.migrated'));
+      }
+    });
   }
 
   // ─── Force reload (with retry) ──────────────────────────────────
@@ -318,52 +261,9 @@ export class Storage {
     let lastError: unknown = null;
     for (let i = 0; i < attempts; i++) {
       try {
-        await fs.promises.access(this.projectsFilePath);
-      } catch {
-        if (this.cache) {
-          this.cache = { ...this.cache, projects: [] };
-        }
-        return [];
-      }
-      try {
-        const content = await fs.promises.readFile(this.projectsFilePath, 'utf-8');
-        const raw = JSON.parse(content);
-        if (!Array.isArray(raw)) {
-          throw new Error('Root is not an array');
-        }
-        const result = ProjectsFileSchema.safeParse(raw);
-        if (!result.success) {
-          throw new Error('Schema validation failed');
-        }
-        const projects = result.data.map((item: RawProject) => ({
-          id: item.id || Date.now().toString(),
-          name: item.name || '',
-          path: item.path || item.rootPath || '',
-          description: item.description,
-          nature: item.nature,
-          tags: item.tags || [],
-          enabled: item.enabled !== false,
-          lastOpened: item.lastOpened || 0,
-          type: (item.type || 'any') as ProjectType,
-          lifecycle: (item.lifecycle || 'active') as ProjectLifecycle,
-          lifecycleOverride: item.lifecycleOverride as ProjectLifecycle | undefined,
-          remote: item.remote,
-          health: item.health,
-        }));
-        if (this.cache) {
-          this.cache = { ...this.cache, projects };
-        } else {
-          this.cache = {
-            projects,
-            tasks: [],
-            milestones: [],
-            changelog: [],
-            snapshots: [],
-            notes: [],
-            tags: [...DEFAULT_TAGS],
-            settings: { ...DEFAULT_SETTINGS },
-          };
-        }
+        const content = await readOptional(this.projectsFilePath);
+        const projects = parseProjects(content);
+        this.cache = this.cache ? { ...this.cache, projects } : withDefaults(projects, {});
         return projects;
       } catch (e) {
         lastError = e;
@@ -387,48 +287,8 @@ export class Storage {
     let lastError: unknown = null;
     for (let i = 0; i < attempts; i++) {
       try {
-        await fs.promises.access(this.metadataFilePath);
-      } catch {
-        if (this.cache) {
-          this.cache = {
-            ...this.cache,
-            tasks: [],
-            milestones: [],
-            changelog: [],
-            snapshots: [],
-            notes: [],
-            tags: [...DEFAULT_TAGS],
-            settings: { ...DEFAULT_SETTINGS },
-          };
-        }
-        return;
-      }
-      try {
-        const content = await fs.promises.readFile(this.metadataFilePath, 'utf-8');
-        const raw = MetadataSchema.parse(JSON.parse(content)) as StoredMetadata;
-        if (this.cache) {
-          this.cache = {
-            ...this.cache,
-            tasks: raw.tasks || [],
-            milestones: raw.milestones || [],
-            changelog: raw.changelog || [],
-            snapshots: raw.snapshots || [],
-            notes: raw.notes || [],
-            tags: raw.tags || [...DEFAULT_TAGS],
-            settings: { ...DEFAULT_SETTINGS, ...(raw.settings || {}) },
-          };
-        } else {
-          this.cache = {
-            projects: [],
-            tasks: raw.tasks || [],
-            milestones: raw.milestones || [],
-            changelog: raw.changelog || [],
-            snapshots: raw.snapshots || [],
-            notes: raw.notes || [],
-            tags: raw.tags || [...DEFAULT_TAGS],
-            settings: { ...DEFAULT_SETTINGS, ...(raw.settings || {}) },
-          };
-        }
+        const content = await readOptional(this.metadataFilePath);
+        this.cache = withDefaults(this.cache?.projects ?? [], this.parseMetadata(content));
         return;
       } catch (e) {
         lastError = e;
@@ -440,134 +300,6 @@ export class Storage {
     vscode.window.showErrorMessage(
       t('project.metadataReadFailed', String(attempts), String(lastError))
     );
-  }
-
-  // ─── Atomic file writes ─────────────────────────────────────────
-
-  /**
-   * Atomically replace a file by writing to a temp file then renaming.
-   * On Windows, rename() fails if the target already exists, so we
-   * fall back to copyFile + unlink.
-   */
-  private async atomicWriteFile(targetPath: string, content: string): Promise<void> {
-    const dir = path.dirname(targetPath);
-    await fs.promises.mkdir(dir, { recursive: true });
-    const tmpPath = `${targetPath}.${process.pid}.${randomUUID()}.tmp`;
-    try {
-      await fs.promises.writeFile(tmpPath, content, 'utf-8');
-      try {
-        await fs.promises.rename(tmpPath, targetPath);
-      } catch (renameErr) {
-        // On Windows, rename fails if target exists (EPERM / EEXIST).
-        // Fall back to copyFile + unlink which works cross-platform.
-        const err = renameErr as NodeJS.ErrnoException;
-        if (err.code === 'EPERM' || err.code === 'EEXIST' || err.code === 'EACCES') {
-          await fs.promises.copyFile(tmpPath, targetPath);
-          try {
-            await fs.promises.unlink(tmpPath);
-          } catch {
-            /* ignore */
-          }
-        } else {
-          throw renameErr;
-        }
-      }
-    } catch (e) {
-      try {
-        await fs.promises.unlink(tmpPath);
-      } catch {
-        /* ignore */
-      }
-      throw e;
-    }
-  }
-
-  private async saveProjectsToFile(projects: Project[]): Promise<void> {
-    const content = JSON.stringify(projects, null, 2);
-    await this.atomicWriteFile(this.projectsFilePath, content);
-    this.onAfterWrite?.('projects', content);
-  }
-
-  private async saveMetadataToFile(metadata: StoredMetadata): Promise<void> {
-    const content = JSON.stringify(metadata, null, 2);
-    await this.atomicWriteFile(this.metadataFilePath, content);
-    this.onAfterWrite?.('metadata', content);
-  }
-
-  // ─── Cache / getData ────────────────────────────────────────────
-
-  private async getDataInnerAsync(): Promise<StorageData> {
-    let projects = await this.loadProjectsFromFileAsync();
-
-    // On first activation, migrate legacy globalState data to metadata.json
-    // so that tags/tasks/etc. are shared across IDEs.
-    const fileMetadata = await this.loadMetadataFromFileAsync();
-    const legacyMetadata = this.context.globalState.get<StoredMetadata>(STORAGE_KEY);
-
-    // Determine which metadata source to use:
-    // 1. If metadata.json exists and has data → use it (authoritative)
-    // 2. Else if globalState has data → use it (and schedule migration)
-    // 3. Else → use defaults
-    let metadata: StoredMetadata;
-    const fileHasData =
-      (fileMetadata.tasks && fileMetadata.tasks.length > 0) ||
-      (fileMetadata.milestones && fileMetadata.milestones.length > 0) ||
-      (fileMetadata.changelog && fileMetadata.changelog.length > 0) ||
-      (fileMetadata.snapshots && fileMetadata.snapshots.length > 0) ||
-      (fileMetadata.notes && fileMetadata.notes.length > 0) ||
-      (fileMetadata.tags && fileMetadata.tags.length > 0) ||
-      fileMetadata.settings !== undefined;
-
-    if (fileHasData) {
-      metadata = fileMetadata;
-    } else if (legacyMetadata && Object.keys(legacyMetadata).length > 0) {
-      metadata = legacyMetadata;
-      // Schedule async migration — don't block the initial load
-      this.migrateGlobalStateToFile().catch(() => {});
-    } else {
-      metadata = {};
-    }
-
-    // Run migrations if needed
-    const storedVersion = metadata.dataVersion;
-    if (storedVersion !== undefined && storedVersion < DATA_VERSION) {
-      const migrated = runMigrations(
-        {
-          projects,
-          tasks: metadata.tasks || [],
-          milestones: metadata.milestones || [],
-          changelog: metadata.changelog || [],
-          snapshots: metadata.snapshots || [],
-          notes: metadata.notes || [],
-          tags: metadata.tags || [...DEFAULT_TAGS],
-          settings: { ...DEFAULT_SETTINGS, ...(metadata.settings || {}) },
-        },
-        storedVersion
-      );
-      projects = migrated.projects;
-      // Write migrated data to metadata.json (fire-and-forget)
-      this.saveMetadataToFile({
-        tasks: migrated.tasks,
-        milestones: migrated.milestones,
-        changelog: migrated.changelog,
-        snapshots: migrated.snapshots,
-        notes: migrated.notes,
-        tags: migrated.tags,
-        settings: migrated.settings,
-        dataVersion: DATA_VERSION,
-      }).catch(() => {});
-    }
-
-    return {
-      projects,
-      tasks: metadata.tasks || [],
-      milestones: metadata.milestones || [],
-      changelog: metadata.changelog || [],
-      snapshots: metadata.snapshots || [],
-      notes: metadata.notes || [],
-      tags: metadata.tags || [...DEFAULT_TAGS],
-      settings: { ...DEFAULT_SETTINGS, ...(metadata.settings || {}) },
-    };
   }
 
   getData(): StorageData {
@@ -587,108 +319,75 @@ export class Storage {
    * called before a sync getter. Prefer calling init() during activation.
    */
   private getDataInnerSync(): StorageData {
-    let projects: Project[] = [];
-    if (fs.existsSync(this.projectsFilePath)) {
-      try {
-        const content = fs.readFileSync(this.projectsFilePath, 'utf-8');
-        const raw = JSON.parse(content);
-        if (Array.isArray(raw)) {
-          const result = ProjectsFileSchema.safeParse(raw);
-          if (result.success) {
-            projects = result.data.map((item: RawProject) => ({
-              id: item.id || Date.now().toString(),
-              name: item.name || '',
-              path: item.path || item.rootPath || '',
-              description: item.description,
-              nature: item.nature,
-              tags: item.tags || [],
-              enabled: item.enabled !== false,
-              lastOpened: item.lastOpened || 0,
-              type: (item.type || 'any') as ProjectType,
-              lifecycle: (item.lifecycle || 'active') as ProjectLifecycle,
-              lifecycleOverride: item.lifecycleOverride as ProjectLifecycle | undefined,
-              remote: item.remote,
-              health: item.health,
-            }));
-          } else {
-            vscode.window.showErrorMessage(t('project.validationFailed'));
-          }
-        }
-      } catch {
-        // keep empty
-      }
-    }
-
-    let metadata: StoredMetadata = {};
-    const fileExists = fs.existsSync(this.metadataFilePath);
-    if (fileExists) {
-      try {
-        const content = fs.readFileSync(this.metadataFilePath, 'utf-8');
-        const parsed = JSON.parse(content);
-        // Only use parsed data if it's a plain object (not an array)
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-          metadata = parsed as StoredMetadata;
-        }
-      } catch {
-        // keep empty
-      }
-    }
-
-    // If metadata.json has no real data, check globalState (same logic as async version)
-    const metadataHasData =
-      (metadata.tasks && metadata.tasks.length > 0) ||
-      (metadata.milestones && metadata.milestones.length > 0) ||
-      (metadata.changelog && metadata.changelog.length > 0) ||
-      (metadata.snapshots && metadata.snapshots.length > 0) ||
-      (metadata.notes && metadata.notes.length > 0) ||
-      (metadata.tags && metadata.tags.length > 0) ||
-      metadata.settings !== undefined;
-
-    if (!metadataHasData) {
-      const legacyMetadata = this.context.globalState.get<StoredMetadata>(STORAGE_KEY);
-      if (legacyMetadata && Object.keys(legacyMetadata).length > 0) {
-        metadata = legacyMetadata;
-      }
-    }
-
-    return {
-      projects,
-      tasks: metadata.tasks || [],
-      milestones: metadata.milestones || [],
-      changelog: metadata.changelog || [],
-      snapshots: metadata.snapshots || [],
-      notes: metadata.notes || [],
-      tags: metadata.tags || [...DEFAULT_TAGS],
-      settings: { ...DEFAULT_SETTINGS, ...(metadata.settings || {}) },
-    };
+    const read = (file: string) =>
+      fs.existsSync(file) ? fs.readFileSync(file, 'utf-8') : undefined;
+    return this.initialData(read(this.projectsFilePath), read(this.metadataFilePath));
   }
 
   invalidateCache(): void {
     this.cache = null;
+    this.initialized = false;
   }
 
   // ─── Save operations ────────────────────────────────────────────
 
-  private async saveMetadata(data: StorageData): Promise<void> {
-    await this.saveMetadataToFile({
-      tasks: data.tasks,
-      milestones: data.milestones,
-      changelog: data.changelog,
-      snapshots: data.snapshots,
-      notes: data.notes,
-      tags: data.tags,
-      settings: data.settings,
-      dataVersion: DATA_VERSION,
+  private async commit(
+    base: StorageData,
+    proposed: StorageData,
+    target: 'projects' | 'metadata' | 'both'
+  ): Promise<void> {
+    await withDataLock(this.projectsFilePath, async () => {
+      // Unlike the initial viewer load, never treat a failed read as an
+      // empty file during a write.
+      const [rawProjects, rawMetadata] = await this.readPair();
+      const metadata = this.parseMetadata(rawMetadata);
+      const disk = withDefaults(parseProjects(rawProjects), metadata);
+      const data = mergeStorage(base, proposed, disk);
+      const changes = [];
+      if (target !== 'metadata') {
+        changes.push({
+          key: 'projects',
+          path: this.projectsFilePath,
+          before: rawProjects,
+          after: JSON.stringify(data.projects, null, 2),
+        });
+      }
+      if (target !== 'projects') {
+        changes.push({
+          key: 'metadata',
+          path: this.metadataFilePath,
+          before: rawMetadata,
+          after: serializeMetadata(data, metadata),
+        });
+      }
+      // Validate the exact persisted representation, including omitted
+      // optional fields, before touching either file.
+      const nextProjects = changes.find((change) => change.key === 'projects');
+      const nextMetadata = changes.find((change) => change.key === 'metadata');
+      const validated = withDefaults(
+        nextProjects ? parseProjects(nextProjects.after) : disk.projects,
+        nextMetadata ? this.parseMetadata(nextMetadata.after) : metadata
+      );
+      if (target !== 'projects' && this.backupManager) {
+        const backup = await this.backupManager.backupPair(
+          rawProjects ?? '[]',
+          rawMetadata ?? serializeMetadata(disk)
+        );
+        if (!backup) throw new Error(t('storage.backupFailed'));
+      }
+
+      await replaceFiles(changes);
+      this.cache = validated;
+      for (const change of changes) this.onAfterWrite?.(change.key, change.after);
     });
-    this.cache = { ...data };
   }
 
-  async saveData(data: StorageData): Promise<void> {
-    if (this.backupManager) {
-      await this.backupManager.backup();
-    }
-    await this.saveProjectsToFile(data.projects);
-    await this.saveMetadata({ ...data });
+  private async saveMetadata(data: StorageData): Promise<void> {
+    await this.commit(this.getData(), data, 'metadata');
+  }
+
+  async saveData(data: StorageData, base = this.getData()): Promise<void> {
+    await this.commit(base, data, 'both');
   }
 
   getProjects(): Project[] {
@@ -696,10 +395,8 @@ export class Storage {
   }
 
   async saveProjects(projects: Project[]): Promise<void> {
-    await this.saveProjectsToFile(projects);
-    if (this.cache) {
-      this.cache = { ...this.cache, projects };
-    }
+    const base = this.getData();
+    await this.commit(base, { ...base, projects }, 'projects');
   }
 
   getTasks(): Task[] {

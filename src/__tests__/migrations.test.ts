@@ -1,10 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { runMigrations, DATA_VERSION } from '../core/migrations';
-import { StorageData } from '../types';
+import type { Project, StorageData } from '../types';
 
-function createTestData(projects: any[]): StorageData {
+type LegacyProject = Pick<Project, 'id' | 'name'> & Partial<Project> & { milestones?: unknown[] };
+
+function createTestData(projects: LegacyProject[]): StorageData {
   return {
-    projects: projects as any,
+    // The old on-disk shape intentionally omits fields populated by runMigrations.
+    projects: projects as Project[],
     tasks: [],
     milestones: [],
     changelog: [],
@@ -45,7 +48,7 @@ describe('runMigrations', () => {
     const data = createTestData([{ id: '1', name: 'Project 1', lifecycle: 'active' }]);
     const result = runMigrations(data, 1);
     expect(result.projects[0].tags).toEqual([]);
-    expect((result.projects[0] as any).milestones).toEqual([]);
+    expect(result.projects[0]).toHaveProperty('milestones', []);
   });
 
   it('should apply both v1 and v2 migrations when going from v0 to v2', () => {
@@ -53,7 +56,7 @@ describe('runMigrations', () => {
     const result = runMigrations(data, 0);
     expect(result.projects[0].lifecycle).toBe('active');
     expect(result.projects[0].tags).toEqual([]);
-    expect((result.projects[0] as any).milestones).toEqual([]);
+    expect(result.projects[0]).toHaveProperty('milestones', []);
   });
 
   it('should not overwrite existing lifecycle', () => {
@@ -68,6 +71,6 @@ describe('runMigrations', () => {
     ]);
     const result = runMigrations(data, 1);
     expect(result.projects[0].tags).toEqual(['web', 'important']);
-    expect((result.projects[0] as any).milestones).toEqual([]);
+    expect(result.projects[0]).toHaveProperty('milestones', []);
   });
 });

@@ -14,6 +14,12 @@ import {
   DEFAULT_TAGS,
 } from '../types';
 
+// This suite checks individual storage calls with a mocked filesystem.
+// storageFiles.test.ts exercises the real lock, read/merge/write and recovery.
+vi.mock('../core/dataLock', () => ({
+  withDataLock: (_key: string, action: () => Promise<unknown>) => action(),
+}));
+
 vi.mock('fs', () => {
   const existsSync = vi.fn();
   const readFileSync = vi.fn();
@@ -49,14 +55,14 @@ vi.mock('fs', () => {
 
 import * as fs from 'fs';
 
-function createMockContext(globalStateData: Record<string, any> = {}): vscode.ExtensionContext {
+function createMockContext(globalStateData: Record<string, unknown> = {}): vscode.ExtensionContext {
   const store = { ...globalStateData };
   return {
     globalState: {
       get: vi.fn(<T>(key: string, defaultValue?: T): T | undefined => {
-        return store[key] !== undefined ? store[key] : defaultValue;
+        return store[key] !== undefined ? (store[key] as T) : defaultValue;
       }),
-      update: vi.fn(async (key: string, value: any) => {
+      update: vi.fn(async (key: string, value: unknown) => {
         store[key] = value;
       }),
       keys: vi.fn(() => Object.keys(store)),
@@ -68,18 +74,18 @@ function createMockContext(globalStateData: Record<string, any> = {}): vscode.Ex
     },
     subscriptions: [],
     extensionPath: '/mock/extension',
-    extensionUri: { fsPath: '/mock/extension', path: '/mock/extension', scheme: 'file' } as any,
-    environmentVariableCollection: {} as any,
+    extensionUri: { fsPath: '/mock/extension', path: '/mock/extension', scheme: 'file' },
+    environmentVariableCollection: {},
     extensionMode: 1,
-    globalStorageUri: { fsPath: '/mock/global', path: '/mock/global', scheme: 'file' } as any,
-    logUri: { fsPath: '/mock/log', path: '/mock/log', scheme: 'file' } as any,
-    storageUri: { fsPath: '/mock/storage', path: '/mock/storage', scheme: 'file' } as any,
+    globalStorageUri: { fsPath: '/mock/global', path: '/mock/global', scheme: 'file' },
+    logUri: { fsPath: '/mock/log', path: '/mock/log', scheme: 'file' },
+    storageUri: { fsPath: '/mock/storage', path: '/mock/storage', scheme: 'file' },
     asAbsolutePath: vi.fn((p: string) => `/mock/extension/${p}`),
     secrets: {
       get: vi.fn(),
       store: vi.fn(),
       delete: vi.fn(),
-    } as any,
+    },
   } as unknown as vscode.ExtensionContext;
 }
 
@@ -162,10 +168,21 @@ describe('Storage', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mockContext = createMockContext();
-    (vscode.workspace.getConfiguration as any).mockReturnValue({
+    vi.mocked(vscode.workspace.getConfiguration).mockReturnValue({
       get: vi.fn().mockReturnValue(''),
+      has: vi.fn(),
+      inspect: vi.fn(),
+      update: vi.fn(),
     });
-    (fs.existsSync as any).mockReturnValue(false);
+    vi.mocked(fs.existsSync).mockReturnValue(false);
+    vi.mocked(fs.promises.unlink).mockResolvedValue(undefined);
+    vi.mocked(fs.promises.readFile).mockImplementation(async (file) => {
+      // Reflect the fixture's sync seed during the locked re-read.
+      if (String(file).endsWith('projects.json') && fs.existsSync(String(file))) {
+        return fs.readFileSync(String(file), 'utf-8');
+      }
+      throw Object.assign(new Error('Missing'), { code: 'ENOENT' });
+    });
     storage = new Storage(mockContext);
   });
 
@@ -199,8 +216,8 @@ describe('Storage', () => {
       },
     ];
 
-    (fs.existsSync as any).mockReturnValue(true);
-    (fs.readFileSync as any).mockReturnValue(JSON.stringify(projectsJson));
+    vi.mocked(fs.existsSync).mockReturnValue(true);
+    vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify(projectsJson));
 
     const projects = storage.getProjects();
     expect(projects).toHaveLength(2);
@@ -213,14 +230,14 @@ describe('Storage', () => {
   it('should save projects to file', async () => {
     const projects: Project[] = [mockProject({ id: 'p1', name: 'Saved Project' })];
 
-    (fs.existsSync as any).mockImplementation(() => false);
-    (fs.mkdirSync as any).mockImplementation(() => undefined);
-    (fs.promises.writeFile as any).mockResolvedValue(undefined);
+    vi.mocked(fs.existsSync).mockImplementation(() => false);
+    vi.mocked(fs.mkdirSync).mockImplementation(() => undefined);
+    vi.mocked(fs.promises.writeFile).mockResolvedValue(undefined);
 
     await storage.saveProjects(projects);
 
     expect(fs.promises.writeFile).toHaveBeenCalled();
-    const written = JSON.parse((fs.promises.writeFile as any).mock.calls[0][1]);
+    const written = JSON.parse(String(vi.mocked(fs.promises.writeFile).mock.calls[0][1]));
     expect(written).toHaveLength(1);
     expect(written[0].id).toBe('p1');
   });
@@ -228,10 +245,10 @@ describe('Storage', () => {
   it('should append project with addProject', async () => {
     const initialProjects: Project[] = [mockProject({ id: 'p1' })];
 
-    (fs.existsSync as any).mockReturnValue(true);
-    (fs.readFileSync as any).mockReturnValue(JSON.stringify(initialProjects));
-    (fs.promises.writeFile as any).mockResolvedValue(undefined);
-    (fs.mkdirSync as any).mockImplementation(() => undefined);
+    vi.mocked(fs.existsSync).mockReturnValue(true);
+    vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify(initialProjects));
+    vi.mocked(fs.promises.writeFile).mockResolvedValue(undefined);
+    vi.mocked(fs.mkdirSync).mockImplementation(() => undefined);
 
     storage = new Storage(mockContext);
     const newProject = mockProject({ id: 'p2', name: 'Second Project' });
@@ -245,10 +262,10 @@ describe('Storage', () => {
   it('should update project with updateProject', async () => {
     const initialProjects: Project[] = [mockProject({ id: 'p1', name: 'Old Name' })];
 
-    (fs.existsSync as any).mockReturnValue(true);
-    (fs.readFileSync as any).mockReturnValue(JSON.stringify(initialProjects));
-    (fs.promises.writeFile as any).mockResolvedValue(undefined);
-    (fs.mkdirSync as any).mockImplementation(() => undefined);
+    vi.mocked(fs.existsSync).mockReturnValue(true);
+    vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify(initialProjects));
+    vi.mocked(fs.promises.writeFile).mockResolvedValue(undefined);
+    vi.mocked(fs.mkdirSync).mockImplementation(() => undefined);
 
     storage = new Storage(mockContext);
     const updated = mockProject({ id: 'p1', name: 'New Name' });
@@ -272,10 +289,10 @@ describe('Storage', () => {
       mockNote({ id: 'n2', projectId: 'p2' }),
     ];
 
-    (fs.existsSync as any).mockReturnValue(true);
-    (fs.readFileSync as any).mockReturnValue(JSON.stringify(projects));
-    (fs.promises.writeFile as any).mockResolvedValue(undefined);
-    (fs.mkdirSync as any).mockImplementation(() => undefined);
+    vi.mocked(fs.existsSync).mockImplementation((file) => !String(file).endsWith('metadata.json'));
+    vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify(projects));
+    vi.mocked(fs.promises.writeFile).mockResolvedValue(undefined);
+    vi.mocked(fs.mkdirSync).mockImplementation(() => undefined);
 
     mockContext = createMockContext({
       projectManagerPro: {
@@ -315,10 +332,10 @@ describe('Storage', () => {
       mockTag({ id: 'tag-3' }),
     ];
 
-    (fs.existsSync as any).mockReturnValue(true);
-    (fs.readFileSync as any).mockReturnValue(JSON.stringify(projects));
-    (fs.promises.writeFile as any).mockResolvedValue(undefined);
-    (fs.mkdirSync as any).mockImplementation(() => undefined);
+    vi.mocked(fs.existsSync).mockImplementation((file) => !String(file).endsWith('metadata.json'));
+    vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify(projects));
+    vi.mocked(fs.promises.writeFile).mockResolvedValue(undefined);
+    vi.mocked(fs.mkdirSync).mockImplementation(() => undefined);
 
     mockContext = createMockContext({
       projectManagerPro: {
@@ -347,8 +364,8 @@ describe('Storage', () => {
   it('should use cache on second getData call', () => {
     const projectsJson = [mockProject({ id: 'p1' })];
 
-    (fs.existsSync as any).mockReturnValue(true);
-    (fs.readFileSync as any).mockReturnValue(JSON.stringify(projectsJson));
+    vi.mocked(fs.existsSync).mockReturnValue(true);
+    vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify(projectsJson));
 
     storage = new Storage(mockContext);
 
@@ -363,8 +380,8 @@ describe('Storage', () => {
   it('should invalidate cache', () => {
     const projectsJson = [mockProject({ id: 'p1' })];
 
-    (fs.existsSync as any).mockReturnValue(true);
-    (fs.readFileSync as any).mockReturnValue(JSON.stringify(projectsJson));
+    vi.mocked(fs.existsSync).mockReturnValue(true);
+    vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify(projectsJson));
 
     storage = new Storage(mockContext);
 
@@ -386,8 +403,8 @@ describe('Storage', () => {
       },
     ];
 
-    (fs.existsSync as any).mockReturnValue(true);
-    (fs.readFileSync as any).mockReturnValue(JSON.stringify(invalidJson));
+    vi.mocked(fs.existsSync).mockReturnValue(true);
+    vi.mocked(fs.readFileSync).mockReturnValue(JSON.stringify(invalidJson));
 
     storage = new Storage(mockContext);
     const projects = storage.getProjects();
@@ -401,15 +418,15 @@ describe('Storage', () => {
     // Pre-seed the cache with one valid project so the partial-write catch path
     // has something to fall back to.
     const seeded = [mockProject({ id: 'p1', name: 'Seeded' })];
-    (fs.existsSync as any).mockReturnValue(true);
-    (fs.readFileSync as any).mockReturnValueOnce(JSON.stringify(seeded));
+    vi.mocked(fs.existsSync).mockReturnValue(true);
+    vi.mocked(fs.readFileSync).mockReturnValueOnce(JSON.stringify(seeded));
     storage = new Storage(mockContext);
     expect(storage.getProjects()).toHaveLength(1);
 
     // Now simulate another IDE writing the file mid-write: readFileSync returns
     // an unparseable blob. The old code would silently return [] here, which is
     // the bug we are fixing.
-    (fs.readFileSync as any).mockReturnValueOnce('[ { "id": "p2", "name":');
+    vi.mocked(fs.readFileSync).mockReturnValueOnce('[ { "id": "p2", "name":');
     // No cache invalidation between the two reads; the file watcher is what
     // triggers the re-read, and it does not call invalidateCache in the
     // partial-write path.
@@ -420,9 +437,9 @@ describe('Storage', () => {
 
   it('forceReloadProjects should read from disk and retry on partial JSON', async () => {
     const valid = [mockProject({ id: 'p1' }), mockProject({ id: 'p2' })];
-    (fs.promises.access as any).mockResolvedValue(undefined);
+    vi.mocked(fs.promises.access).mockResolvedValue(undefined);
     // First two attempts: invalid JSON (simulating mid-write). Third: valid.
-    (fs.promises.readFile as any)
+    vi.mocked(fs.promises.readFile)
       .mockReturnValueOnce(Promise.resolve('[ { "id": "p1"'))
       .mockReturnValueOnce(Promise.resolve('[ { "id": "p1"'))
       .mockReturnValueOnce(Promise.resolve(JSON.stringify(valid)));
@@ -436,15 +453,15 @@ describe('Storage', () => {
 
   it('forceReloadProjects should show error and keep cache after all attempts fail', async () => {
     const seeded = [mockProject({ id: 'p1' })];
-    (fs.existsSync as any).mockReturnValue(true);
-    (fs.readFileSync as any).mockReturnValueOnce(JSON.stringify(seeded));
+    vi.mocked(fs.existsSync).mockReturnValue(true);
+    vi.mocked(fs.readFileSync).mockReturnValueOnce(JSON.stringify(seeded));
     storage = new Storage(mockContext);
     storage.getProjects(); // warm cache
 
-    (fs.promises.access as any).mockResolvedValue(undefined);
-    (fs.promises.readFile as any).mockReset();
-    (fs.promises.readFile as any).mockResolvedValue('not even close to json');
-    (vscode.window.showErrorMessage as any).mockClear();
+    vi.mocked(fs.promises.access).mockResolvedValue(undefined);
+    vi.mocked(fs.promises.readFile).mockReset();
+    vi.mocked(fs.promises.readFile).mockResolvedValue('not even close to json');
+    vi.mocked(vscode.window.showErrorMessage).mockClear();
 
     const projects = await storage.forceReloadProjects({ attempts: 2, delayMs: 1 });
 
@@ -454,21 +471,21 @@ describe('Storage', () => {
   });
 
   it('saveProjects should write atomically via temp file + rename', async () => {
-    (fs.existsSync as any).mockReturnValue(false);
-    (fs.mkdirSync as any).mockImplementation(() => undefined);
-    (fs.promises.writeFile as any).mockResolvedValue(undefined);
-    (fs.promises.rename as any).mockResolvedValue(undefined);
+    vi.mocked(fs.existsSync).mockReturnValue(false);
+    vi.mocked(fs.mkdirSync).mockImplementation(() => undefined);
+    vi.mocked(fs.promises.writeFile).mockResolvedValue(undefined);
+    vi.mocked(fs.promises.rename).mockResolvedValue(undefined);
 
     await storage.saveProjects([mockProject({ id: 'p1' })]);
 
     expect(fs.promises.writeFile).toHaveBeenCalledTimes(1);
     // The write must be to a .tmp file, not the final path directly.
-    const writeArgs = (fs.promises.writeFile as any).mock.calls[0];
+    const writeArgs = vi.mocked(fs.promises.writeFile).mock.calls[0];
     expect(writeArgs[0]).toMatch(/\.tmp$/);
     expect(writeArgs[0]).not.toBe(storage.getProjectsFilePath());
     // The temp file must be renamed over the real path.
     expect(fs.promises.rename).toHaveBeenCalledTimes(1);
-    const renameArgs = (fs.promises.rename as any).mock.calls[0];
+    const renameArgs = vi.mocked(fs.promises.rename).mock.calls[0];
     expect(renameArgs[0]).toMatch(/\.tmp$/);
     expect(renameArgs[1]).toBe(storage.getProjectsFilePath());
   });

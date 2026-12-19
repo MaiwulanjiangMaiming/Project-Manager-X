@@ -6,6 +6,7 @@
 
 import * as vscode from 'vscode';
 import * as fs from 'fs';
+import * as path from 'path';
 import { randomBytes } from 'crypto';
 import { MessageQueue } from './core/messageQueue';
 import { Container } from './core/container';
@@ -62,7 +63,12 @@ export async function activate(context: vscode.ExtensionContext) {
   // ─── File watchers ───────────────────────────────────────────────
   // projects.json watcher
   const projectsFilePath = container.projectManager.getProjectsFilePath();
-  const projectsWatcher = vscode.workspace.createFileSystemWatcher(projectsFilePath);
+  // The shared library normally lives outside the active workspace.
+  const watchLibraryFile = (file: string) =>
+    vscode.workspace.createFileSystemWatcher(
+      new vscode.RelativePattern(vscode.Uri.file(path.dirname(file)), path.basename(file))
+    );
+  const projectsWatcher = watchLibraryFile(projectsFilePath);
   const onProjectsFileChange = () => {
     container.fileWatcher.notifyChange();
   };
@@ -82,7 +88,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
   // metadata.json watcher — tags, tasks, milestones, etc.
   const metadataFilePath = container.projectManager.getMetadataFilePath();
-  const metadataWatcher = vscode.workspace.createFileSystemWatcher(metadataFilePath);
+  const metadataWatcher = watchLibraryFile(metadataFilePath);
   const onMetadataFileChange = () => {
     container.fileWatcher.notifyChange();
   };

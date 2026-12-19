@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import { vi } from 'vitest';
+import type * as vscode from 'vscode';
 
 const mockVscode = {
   window: {
@@ -15,7 +16,7 @@ const mockVscode = {
         html: '',
         onDidReceiveMessage: vi.fn(),
         postMessage: vi.fn(),
-        asWebviewUri: vi.fn((uri: any) => uri),
+        asWebviewUri: vi.fn((uri: vscode.Uri) => uri),
         cspSource: '',
       },
       onDidDispose: vi.fn(),
@@ -41,7 +42,7 @@ const mockVscode = {
     onDidChangeActiveTextEditor: vi.fn(() => ({ dispose: vi.fn() })),
     onDidChangeVisibleTextEditors: vi.fn(() => ({ dispose: vi.fn() })),
     setStatusBarMessage: vi.fn(() => ({ dispose: vi.fn() })),
-    withProgress: vi.fn((_options, task) =>
+    withProgress: vi.fn((...[_options, task]: Parameters<typeof vscode.window.withProgress>) =>
       task(
         { report: vi.fn() },
         { isCancellationRequested: false, onCancellationRequested: vi.fn() }
@@ -99,15 +100,15 @@ const mockVscode = {
   Uri: {
     file: vi.fn((path: string) => ({ fsPath: path, path, scheme: 'file' })),
     parse: vi.fn((uri: string) => ({ fsPath: uri, path: uri, scheme: 'file' })),
-    joinPath: vi.fn((base: any, ...paths: string[]) => ({
+    joinPath: vi.fn((base: Pick<vscode.Uri, 'fsPath' | 'path' | 'scheme'>, ...paths: string[]) => ({
       fsPath: [base.fsPath, ...paths].join('/'),
       path: [base.path, ...paths].join('/'),
       scheme: base.scheme,
     })),
   },
-  EventEmitter: class EventEmitter<T = any> {
-    private _listeners: Array<(e: T) => any> = [];
-    event = (listener: (e: T) => any) => {
+  EventEmitter: class EventEmitter<T = unknown> {
+    private _listeners: Array<(e: T) => void> = [];
+    event = (listener: (e: T) => void) => {
       this._listeners.push(listener);
       return {
         dispose: () => {
@@ -168,7 +169,7 @@ const mockVscode = {
 
 vi.mock('vscode', () => mockVscode);
 
-(globalThis as any).acquireVsCodeApi = vi.fn(() => ({
+globalThis.acquireVsCodeApi = vi.fn(() => ({
   postMessage: vi.fn(),
   getState: vi.fn(),
   setState: vi.fn(),

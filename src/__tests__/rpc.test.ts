@@ -1,10 +1,25 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-let postMessageMock: ReturnType<typeof vi.fn>;
+const postMessageMock = vi.fn<(message: unknown) => void>();
+
+function sentRequest() {
+  const message = postMessageMock.mock.calls[0][0];
+  if (
+    !message ||
+    typeof message !== 'object' ||
+    !('id' in message) ||
+    typeof message.id !== 'string' ||
+    !('type' in message) ||
+    !('data' in message)
+  ) {
+    throw new Error('Expected an RPC request with a string id');
+  }
+  return { id: message.id, type: message.type, data: message.data };
+}
 
 beforeEach(() => {
-  postMessageMock = vi.fn();
-  (globalThis as any).acquireVsCodeApi = vi.fn(() => ({
+  postMessageMock.mockReset();
+  globalThis.acquireVsCodeApi = vi.fn(() => ({
     postMessage: postMessageMock,
     getState: vi.fn(),
     setState: vi.fn(),
@@ -36,7 +51,7 @@ describe('WebviewRPC', () => {
     const rpc = await loadRpc();
     const promise = rpc.call('getLatestSnapshot', { projectId: 'p1' });
     expect(postMessageMock).toHaveBeenCalledOnce();
-    const sent = postMessageMock.mock.calls[0][0];
+    const sent = sentRequest();
     expect(sent.type).toBe('getLatestSnapshot');
     expect(sent.data).toEqual({ projectId: 'p1' });
     expect(typeof sent.id).toBe('string');
@@ -48,7 +63,7 @@ describe('WebviewRPC', () => {
   it('call should resolve when response is received', async () => {
     const rpc = await loadRpc();
     const promise = rpc.call('getLatestSnapshot', { projectId: 'p1' });
-    const sent = postMessageMock.mock.calls[0][0];
+    const sent = sentRequest();
     rpc.handleResponse(sent.id, { result: 'success' });
     await expect(promise).resolves.toEqual({ result: 'success' });
   });
@@ -56,7 +71,7 @@ describe('WebviewRPC', () => {
   it('call should reject when error response is received', async () => {
     const rpc = await loadRpc();
     const promise = rpc.call('getLatestSnapshot', { projectId: 'missing' });
-    const sent = postMessageMock.mock.calls[0][0];
+    const sent = sentRequest();
     rpc.handleResponse(sent.id, undefined, {
       code: 'UNKNOWN',
       message: 'Something went wrong',
@@ -79,7 +94,7 @@ describe('WebviewRPC', () => {
     try {
       const rpc = await loadRpc();
       const promise = rpc.call('getLatestSnapshot', { projectId: 'p1' });
-      const request = postMessageMock.mock.calls[0][0];
+      const request = sentRequest();
       rpc.handleMessage({
         type: 'rpc:response',
         id: request.id,
@@ -95,7 +110,7 @@ describe('WebviewRPC', () => {
   it('decodes the extension error envelope', async () => {
     const rpc = await loadRpc();
     const promise = rpc.call('getLatestSnapshot', { projectId: 'missing' });
-    const request = postMessageMock.mock.calls[0][0];
+    const request = sentRequest();
     rpc.handleMessage({
       type: 'rpc:response',
       id: request.id,

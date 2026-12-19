@@ -27,7 +27,8 @@ class WebviewRPC {
   async call<T extends WebviewMessage['type'], R = unknown>(
     type: T,
     data?: WebviewMessagePayload<T>,
-    timeout = 5000
+    // Allow a contended save to finish its six-second lock wait and disk I/O.
+    timeout = 15000
   ): Promise<R> {
     const id = crypto.randomUUID();
     return new Promise<R>((resolve, reject) => {

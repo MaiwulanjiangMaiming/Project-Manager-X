@@ -29,7 +29,7 @@ describe('VS Code Extension Test Setup', () => {
   });
 
   it('should mock acquireVsCodeApi for webview', () => {
-    const vscodeApi = (globalThis as any).acquireVsCodeApi();
+    const vscodeApi = globalThis.acquireVsCodeApi();
     expect(vscodeApi).toBeDefined();
     expect(vscodeApi.postMessage).toBeDefined();
     expect(vscodeApi.getState).toBeDefined();

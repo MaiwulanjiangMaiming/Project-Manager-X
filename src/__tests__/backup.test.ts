@@ -40,6 +40,8 @@ vi.mock('zlib', () => {
 
 describe('BackupManager', () => {
   const dataPath = '/data/projects.json';
+  // Select the string[] overload, as used by listBackups.
+  const readNames = vi.mocked<(dir: string) => Promise<string[]>>(fs.promises.readdir);
 
   beforeEach(() => {
     vi.resetAllMocks();
@@ -50,10 +52,10 @@ describe('BackupManager', () => {
     const originalData = '{"projects":[]}';
     const compressedData = Buffer.from('compressed');
 
-    (fs.promises.access as any).mockResolvedValue(undefined);
-    (fs.promises.readFile as any).mockResolvedValue(originalData);
-    (fs.promises.writeFile as any).mockResolvedValue(undefined);
-    (fs.promises.readdir as any).mockResolvedValue([]);
+    vi.mocked(fs.promises.access).mockResolvedValue(undefined);
+    vi.mocked(fs.promises.readFile).mockResolvedValue(originalData);
+    vi.mocked(fs.promises.writeFile).mockResolvedValue(undefined);
+    readNames.mockResolvedValue([]);
 
     const backupPath = await manager.backup();
 
@@ -65,7 +67,7 @@ describe('BackupManager', () => {
 
   it('should return null when backing up non-existent file', async () => {
     const manager = new BackupManager(dataPath);
-    (fs.promises.access as any).mockRejectedValue(new Error('not found'));
+    vi.mocked(fs.promises.access).mockRejectedValue(new Error('not found'));
 
     const result = await manager.backup();
 
@@ -81,8 +83,8 @@ describe('BackupManager', () => {
       'projects.backup-2024-01-03T00-00-00-000Z.json.gz',
     ];
 
-    (fs.promises.access as any).mockResolvedValue(undefined);
-    (fs.promises.readdir as any).mockResolvedValue(files);
+    vi.mocked(fs.promises.access).mockResolvedValue(undefined);
+    readNames.mockResolvedValue(files);
 
     const backups = await manager.listBackups();
 
@@ -100,21 +102,21 @@ describe('BackupManager', () => {
       currentFiles.push(`projects.backup-2024-01-${day}T00-00-00-000Z.json.gz`);
     }
 
-    (fs.promises.access as any).mockResolvedValue(undefined);
-    (fs.promises.readFile as any).mockResolvedValue('{}');
-    (fs.promises.writeFile as any).mockImplementation(async (filePath: string) => {
-      const fileName = filePath.split('/').pop() || filePath;
+    vi.mocked(fs.promises.access).mockResolvedValue(undefined);
+    vi.mocked(fs.promises.readFile).mockResolvedValue('{}');
+    vi.mocked(fs.promises.writeFile).mockImplementation(async (filePath) => {
+      const fileName = String(filePath).split('/').pop() || String(filePath);
       currentFiles.push(fileName);
     });
-    (fs.promises.readdir as any).mockImplementation(async () => [...currentFiles]);
-    (fs.promises.unlink as any).mockImplementation(async (filePath: string) => {
-      currentFiles = currentFiles.filter((f) => !filePath.includes(f));
+    readNames.mockImplementation(async () => [...currentFiles]);
+    vi.mocked(fs.promises.unlink).mockImplementation(async (filePath) => {
+      currentFiles = currentFiles.filter((f) => !String(filePath).includes(f));
     });
 
     await manager.backup();
 
     expect(fs.promises.unlink).toHaveBeenCalledTimes(3);
-    const deletedPaths = (fs.promises.unlink as any).mock.calls.map((call: any[]) => call[0]);
+    const deletedPaths = vi.mocked(fs.promises.unlink).mock.calls.map(([file]) => String(file));
     expect(deletedPaths.some((p: string) => p.includes('2024-01-01'))).toBe(true);
     expect(deletedPaths.some((p: string) => p.includes('2024-01-02'))).toBe(true);
     expect(deletedPaths.some((p: string) => p.includes('2024-01-03'))).toBe(true);
@@ -125,8 +127,8 @@ describe('BackupManager', () => {
     const compressedData = Buffer.from('compressed');
     const originalData = Buffer.from('{"projects":[]}');
 
-    (fs.promises.readFile as any).mockResolvedValue(compressedData);
-    (fs.promises.writeFile as any).mockResolvedValue(undefined);
+    vi.mocked(fs.promises.readFile).mockResolvedValue(compressedData);
+    vi.mocked(fs.promises.writeFile).mockResolvedValue(undefined);
 
     const success = await manager.restore('/data/projects.backup-2024-01-01T00-00-00-000Z.json.gz');
 
@@ -139,7 +141,7 @@ describe('BackupManager', () => {
 
   it('should restore from old uncompressed backup using copyFile', async () => {
     const manager = new BackupManager(dataPath);
-    (fs.promises.copyFile as any).mockResolvedValue(undefined);
+    vi.mocked(fs.promises.copyFile).mockResolvedValue(undefined);
 
     const success = await manager.restore('/data/projects.backup-2024-01-01T00-00-00-000Z.json');
 
@@ -154,14 +156,14 @@ describe('BackupManager', () => {
     const manager = new BackupManager(dataPath);
     let currentFiles: string[] = [];
 
-    (fs.promises.access as any).mockResolvedValue(undefined);
-    (fs.promises.readFile as any).mockResolvedValue('{}');
-    (fs.promises.writeFile as any).mockResolvedValue(undefined);
-    (fs.promises.unlink as any).mockImplementation(async (filePath: string) => {
-      currentFiles = currentFiles.filter((f) => !filePath.includes(f));
+    vi.mocked(fs.promises.access).mockResolvedValue(undefined);
+    vi.mocked(fs.promises.readFile).mockResolvedValue('{}');
+    vi.mocked(fs.promises.writeFile).mockResolvedValue(undefined);
+    vi.mocked(fs.promises.unlink).mockImplementation(async (filePath) => {
+      currentFiles = currentFiles.filter((f) => !String(filePath).includes(f));
     });
 
-    (fs.promises.readdir as any).mockImplementation(async () => [...currentFiles]);
+    readNames.mockImplementation(async () => [...currentFiles]);
 
     for (let i = 1; i <= 15; i++) {
       const day = i.toString().padStart(2, '0');
