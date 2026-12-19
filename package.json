@@ -128,6 +128,14 @@
         "title": "Batch Update Task Status"
       },
       {
+        "command": "projectManagerPro.saveContextSnapshot",
+        "title": "Project Manager X: Save Context Snapshot"
+      },
+      {
+        "command": "projectManagerPro.restoreContextSnapshot",
+        "title": "Project Manager X: Restore Latest Context Snapshot"
+      },
+      {
         "command": "projectManagerPro.copyAIContext",
         "title": "Project Manager X: Copy AI Project Context"
       }

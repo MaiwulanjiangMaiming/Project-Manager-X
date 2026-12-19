@@ -10,6 +10,13 @@ type TranslationKey = string;
 type TranslationMap = Record<TranslationKey, string>;
 
 const en: TranslationMap = {
+  'snapshot.saveProjectFirst': 'Open a folder and save it in Project Manager X first.',
+  'snapshot.chooseProject': 'Choose an open project',
+  'snapshot.nextStep': 'Next step (optional). Press Enter to save or Esc to cancel.',
+  'snapshot.empty': 'Open a project file or enter a next step before saving a snapshot.',
+  'snapshot.saved': 'Saved a snapshot for {0} with {1} open file(s).',
+  'snapshot.invalid': 'Unable to read the latest snapshot for this project.',
+  'snapshot.restored': 'Opened {0} file(s) and skipped {1}.',
   'storage.conflict': 'Another window changed the same data. Refresh and try again.',
   'storage.busy': 'Another save is in progress. Please try again shortly.',
   'storage.backupFailed': 'Could not create a backup. Save cancelled.',
@@ -424,6 +431,13 @@ const en: TranslationMap = {
 };
 
 const zh: TranslationMap = {
+  'snapshot.saveProjectFirst': '请先打开文件夹，并在 Project Manager X 中保存该项目。',
+  'snapshot.chooseProject': '选择一个已打开的项目',
+  'snapshot.nextStep': '下一步打算做什么？可留空，按回车保存，按 Esc 取消。',
+  'snapshot.empty': '请先打开项目文件或填写下一步计划。',
+  'snapshot.saved': '已为 {0} 保存快照，记录了 {1} 个打开的文件。',
+  'snapshot.invalid': '无法读取此项目的最近一次快照。',
+  'snapshot.restored': '已打开 {0} 个文件，跳过 {1} 个。',
   'ai.copyContext': '复制 AI 项目上下文',
   'ai.selectProject': '选择要复制 AI 上下文的项目',
   'ai.projectNotFound': '找不到该项目',
