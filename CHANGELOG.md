@@ -5,6 +5,30 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.1] - 2026-12-19
+
+### Fixed
+
+- Serialize same-machine writes across windows, merge independent edits, and warn on conflicting changes. Watch files outside the workspace.
+- Back up task and metadata changes together with the project list. Validate both backup files before restoring and roll back the first replacement if the second fails.
+- Restrict bulk actions to visible selections, confirm task batch deletion, and restore a deleted project with its linked records in a single operation.
+- Preserve date-only deadlines through task and milestone creation, edit and refresh. Schedule reminders from current tasks and jump to the selected task.
+- Keep unsaved notes in the form after validation or write errors.
+- Distinguish local folders and remote hosts with identical paths across save, scan, open and highlight. Read branches in local Git worktrees and honor the Git and compact view preferences.
+- Derive lifecycle and milestone progress consistently in the sidebar and copied AI context.
+- Import JSON exported by Project Manager X, including 1.3.0 arrays with nested tasks. Apply selected projects and their tags together, and leave the library untouched on cancellation.
+
+### Added
+
+- Link tasks to milestones and calculate progress from the linked tasks.
+- Manually save and restore the current project's text tabs and cursor. Optionally record a next step and the current branch.
+- Choose a full JSON archive to include notes, milestones, changelogs and snapshots.
+- Add tests for multiple concurrent processes, failed restores, sidebar interactions, and an isolated VS Code host.
+
+### Upgrade
+
+Update all editors sharing the same library together. Older versions do not participate in the new write lock.
+
 ## [1.3.0] - 2026-10-13
 
 ### Added
