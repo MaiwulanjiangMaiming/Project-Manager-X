@@ -23,7 +23,8 @@ interface StateUpdateData {
   tags: Tag[];
   settings: Settings;
   version?: string;
-  currentWorkspacePath?: string | null;
+  compactView?: boolean;
+  currentProjectIds?: string[];
   locale?: string;
   i18n?: Record<string, string>;
 }
@@ -49,7 +50,8 @@ interface ProjectStore {
   isManageMode: boolean;
   selectedProjectIds: Set<string>;
   version: string;
-  currentWorkspacePath: string | null;
+  configuredCompactView?: boolean;
+  currentProjectIds: Set<string>;
   locale: string;
   i18n: Record<string, string>;
 
@@ -102,7 +104,7 @@ export const useProjectStore = create<ProjectStore>()(
     isManageMode: false,
     selectedProjectIds: new Set<string>(),
     version: '',
-    currentWorkspacePath: null,
+    currentProjectIds: new Set<string>(),
     locale: 'en',
     i18n: {},
 
@@ -208,17 +210,20 @@ export const useProjectStore = create<ProjectStore>()(
         tags: data.tags || [],
         settings: data.settings || DEFAULT_SETTINGS,
         version: data.version || current.version,
-        currentWorkspacePath:
-          data.currentWorkspacePath !== undefined
-            ? data.currentWorkspacePath
-            : current.currentWorkspacePath,
+        currentProjectIds: new Set(data.currentProjectIds ?? []),
         locale: data.locale || current.locale,
         i18n: data.i18n || current.i18n,
         selectedProjectId: nextSelectedProjectId,
         searchQuery: current.searchQuery,
         selectedTag: current.selectedTag,
         sortBy: current.sortBy,
-        viewMode: current.viewMode,
+        configuredCompactView: data.compactView ?? current.configuredCompactView,
+        viewMode:
+          data.compactView !== undefined && current.configuredCompactView !== data.compactView
+            ? data.compactView
+              ? 'compact'
+              : 'detailed'
+            : current.viewMode,
         showGlobalTasks: current.showGlobalTasks,
         isManageMode: current.isManageMode,
         selectedProjectIds: nextSelectedProjectIds,

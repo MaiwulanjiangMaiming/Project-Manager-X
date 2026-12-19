@@ -23,9 +23,18 @@ export function useKeyboardNav({
 
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      if (!enabled || itemCount === 0) return;
+      if (
+        !enabled ||
+        itemCount === 0 ||
+        focusedIndex >= itemCount ||
+        e.defaultPrevented ||
+        e.isComposing
+      )
+        return;
 
       const target = e.target as HTMLElement;
+      if (target.isContentEditable || target.closest?.('button, a, [role="button"], [role="menu"]'))
+        return;
       if (
         target.tagName === 'INPUT' ||
         target.tagName === 'TEXTAREA' ||

@@ -9,8 +9,15 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { nanoid } from 'nanoid';
-import { z } from 'zod';
+import { mergeImport, readImportRows } from './projectTransfer';
 import { Storage } from './storage';
+import {
+  isRemoteProject,
+  projectKey,
+  projectUri,
+  remoteFromUri,
+  workspaceKey,
+} from './projectIdentity';
 import { t } from './i18n';
 import {
   Project,
@@ -96,109 +103,56 @@ export class ProjectManager {
     return this.storage.getData();
   }
 
-  /**
-   * Extract remote connection info from a vscode-remote URI.
-   * Returns undefined for local (file:) URIs.
-   *
-   * Authority formats:
-   *   ssh-remote+host, wsl+host, dev-container+container,
-   *   attached-container+container, codespaces+host
-   */
-  private extractRemoteFromUri(uri: vscode.Uri): Project['remote'] | undefined {
-    if (uri.scheme !== 'vscode-remote') return undefined;
-    const authority = uri.authority;
-    const plusIndex = authority.indexOf('+');
-    if (plusIndex === -1) return undefined;
-    const remoteKind = authority.slice(0, plusIndex);
-    const remoteTarget = decodeURIComponent(authority.slice(plusIndex + 1));
-    switch (remoteKind) {
-      case 'ssh-remote':
-        return { type: 'ssh', host: remoteTarget };
-      case 'wsl':
-        return { type: 'wsl', host: remoteTarget };
-      case 'dev-container':
-        return { type: 'devcontainer', container: remoteTarget };
-      case 'attached-container':
-        return { type: 'docker', container: remoteTarget };
-      case 'codespaces':
-        return { type: 'codespaces', host: remoteTarget };
-      default:
-        return undefined;
-    }
-  }
-
-  /**
-   * Build the VS Code URI for opening a project, handling both local and
-   * remote (SSH, Docker, WSL, DevContainer, Codespaces) projects.
-   */
-  private buildProjectUri(project: Project): vscode.Uri {
-    const remoteType =
-      project.remote?.type ??
-      (['ssh', 'docker', 'wsl', 'devcontainer', 'codespaces'].includes(project.type)
-        ? (project.type as NonNullable<Project['remote']>['type'])
-        : undefined);
-
-    if (!remoteType) {
-      return vscode.Uri.file(project.path);
-    }
-
-    const host = project.remote?.host || '';
-    const container = project.remote?.container || '';
-
-    switch (remoteType) {
-      case 'ssh':
-        return vscode.Uri.parse(
-          `vscode-remote://ssh-remote+${encodeURIComponent(host)}${project.path}`
-        );
-      case 'docker':
-        return vscode.Uri.parse(
-          `vscode-remote://attached-container+${encodeURIComponent(container)}${project.path}`
-        );
-      case 'wsl':
-        return vscode.Uri.parse(`vscode-remote://wsl+${encodeURIComponent(host)}${project.path}`);
-      case 'devcontainer':
-        return vscode.Uri.parse(
-          `vscode-remote://dev-container+${encodeURIComponent(container)}${project.path}`
-        );
-      case 'codespaces':
-        return vscode.Uri.parse(
-          `vscode-remote://codespaces+${encodeURIComponent(host)}${project.path}`
-        );
-      default:
-        return vscode.Uri.file(project.path);
-    }
-  }
-
   async openProject(projectId: string, newWindow: boolean): Promise<void> {
     const project = this.getProjects().find((p) => p.id === projectId);
     if (!project) return;
 
-    const uri = this.buildProjectUri(project);
-    const isRemote =
-      !!project.remote ||
-      ['ssh', 'docker', 'wsl', 'devcontainer', 'codespaces'].includes(project.type);
-
-    if (isRemote) {
+    if (isRemoteProject(project)) {
       const remoteLabel = project.remote?.host || project.remote?.container || project.type;
-      vscode.window.withProgress(
-        {
-          location: vscode.ProgressLocation.Notification,
-          title: t('progress.connecting', remoteLabel),
-          cancellable: false,
-        },
-        async () => {
-          try {
-            await vscode.commands.executeCommand('vscode.openFolder', uri, newWindow);
-          } catch (err) {
-            vscode.window.showErrorMessage(t('error.openRemoteFailed', project.name, String(err)));
-          }
-        }
-      );
+      try {
+        await vscode.window.withProgress(
+          {
+            location: vscode.ProgressLocation.Notification,
+            title: t('progress.connecting', remoteLabel),
+            cancellable: false,
+          },
+          () => vscode.commands.executeCommand('vscode.openFolder', projectUri(project), newWindow)
+        );
+      } catch (err) {
+        vscode.window.showErrorMessage(t('error.openRemoteFailed', project.name, String(err)));
+        return;
+      }
     } else {
-      await vscode.commands.executeCommand('vscode.openFolder', uri, newWindow);
+      await vscode.commands.executeCommand('vscode.openFolder', projectUri(project), newWindow);
     }
 
-    await this.updateProject({ ...project, lastOpened: Date.now() });
+    await this.markProjectsOpened([projectId]);
+  }
+
+  async markProjectsOpened(ids: string[]): Promise<void> {
+    if (!ids.length) return;
+    const matched = new Set(ids);
+    const lastOpened = Date.now();
+    const projects = this.getProjects();
+    if (projects.some((project) => matched.has(project.id))) {
+      await this.storage.saveProjects(
+        projects.map((project) => (matched.has(project.id) ? { ...project, lastOpened } : project))
+      );
+    }
+  }
+
+  /** A file watcher may have refreshed the library while the picker was open. */
+  async appendNewProjects(candidates: Project[]): Promise<Project[]> {
+    const existing = this.getProjects();
+    const keys = new Set(existing.map(projectKey));
+    const added = candidates.filter((project) => {
+      const key = projectKey(project);
+      if (keys.has(key)) return false;
+      keys.add(key);
+      return true;
+    });
+    if (added.length) await this.storage.saveProjects([...existing, ...added]);
+    return added;
   }
 
   async saveCurrentProject(): Promise<string | undefined> {
@@ -219,7 +173,7 @@ export class ProjectManager {
             const displayPath = isRemote ? wf.uri.path : wf.uri.fsPath;
             return {
               label: path.basename(displayPath),
-              description: displayPath,
+              description: isRemote ? wf.uri.authority + displayPath : displayPath,
               value: wf.uri.toString(),
             };
           }),
@@ -233,20 +187,21 @@ export class ProjectManager {
     }
 
     const existing = this.getProjects();
-    const addedNames: string[] = [];
+    const savedKeys = new Set(existing.map(projectKey));
     const newProjects: Project[] = [];
 
     for (const folder of foldersToSave) {
       const uri = folder.uri;
-      const isRemote = uri.scheme === 'vscode-remote';
-      // For remote URIs, use uri.path (the remote filesystem path).
-      // For local URIs, use uri.fsPath (platform-correct local path).
-      const rootPath = isRemote ? uri.path : uri.fsPath;
-      if (existing.some((p) => p.path === rootPath)) {
-        continue;
+      const remote = remoteFromUri(uri);
+      if (!remote && uri.scheme && uri.scheme !== 'file') {
+        vscode.window.showWarningMessage(t('project.unsupportedUri', uri.toString()));
+        return;
       }
-      const name = path.basename(rootPath);
-      const remote = this.extractRemoteFromUri(uri);
+      const key = workspaceKey(uri);
+      if (savedKeys.has(key)) continue;
+      savedKeys.add(key);
+      const rootPath = remote ? uri.path : uri.fsPath;
+      const name = remote ? path.posix.basename(rootPath) : path.basename(rootPath);
       newProjects.push({
         id: `proj-${nanoid()}`,
         name,
@@ -258,23 +213,20 @@ export class ProjectManager {
         lastOpened: Date.now(),
         ...(remote ? { remote } : {}),
       });
-      addedNames.push(name);
     }
 
-    if (newProjects.length === 0) {
+    const added = await this.appendNewProjects(newProjects);
+    if (!added.length) {
       vscode.window.showInformationMessage(t('project.alreadySaved'));
       return;
     }
 
-    const projects = [...existing, ...newProjects];
-    await this.storage.saveProjects(projects);
-    return addedNames.join(', ');
+    return added.map((project) => project.name).join(', ');
   }
 
   async deleteProject(projectId: string): Promise<void> {
     // Use storage's bulk delete which filters all associated data in one pass
     await this.storage.deleteProject(projectId);
-    this.latestSnapshotCache.delete(projectId);
   }
 
   async updateProject(project: Project): Promise<void> {
@@ -290,10 +242,17 @@ export class ProjectManager {
 
   async reorderProjects(reorderedProjects: Project[]): Promise<void> {
     const allProjects = this.getProjects();
-    const reorderedIds = new Set(reorderedProjects.map((p) => p.id));
-    const untouched = allProjects.filter((p) => !reorderedIds.has(p.id));
-    const finalProjects = [...reorderedProjects, ...untouched];
-    await this.storage.saveProjects(finalProjects);
+    // Use only the requested order. Webview cards also carry stale derived fields.
+    const byId = new Map(allProjects.map((p) => [p.id, p]));
+    const ordered: Project[] = [];
+    for (const { id } of reorderedProjects) {
+      const project = byId.get(id);
+      if (project) {
+        ordered.push(project);
+        byId.delete(id);
+      }
+    }
+    await this.storage.saveProjects([...ordered, ...byId.values()]);
   }
 
   async moveProjectToTag(projectId: string, tagId: string): Promise<void> {
@@ -344,18 +303,20 @@ export class ProjectManager {
 
   async showInFolder(projectId: string): Promise<void> {
     const project = this.getProjects().find((p) => p.id === projectId);
-    if (!project) return;
-    await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(project.path));
+    if (!project || isRemoteProject(project)) return;
+    await vscode.commands.executeCommand('revealFileInOS', projectUri(project));
   }
 
   async addToWorkspace(projectId: string): Promise<void> {
     const project = this.getProjects().find((p) => p.id === projectId);
     if (!project) return;
-    await vscode.workspace.updateWorkspaceFolders(
-      vscode.workspace.workspaceFolders?.length || 0,
-      0,
-      { uri: vscode.Uri.file(project.path), name: project.name }
-    );
+    const folders = vscode.workspace.workspaceFolders ?? [];
+    if (folders.some((folder) => workspaceKey(folder.uri) === projectKey(project))) return;
+    const added = vscode.workspace.updateWorkspaceFolders(folders.length, 0, {
+      uri: projectUri(project),
+      name: project.name,
+    });
+    if (!added) vscode.window.showWarningMessage(t('project.addFailed', project.name));
   }
 
   async editProjectsFile(): Promise<void> {
@@ -528,22 +489,14 @@ export class ProjectManager {
     await this.storage.saveSnapshots(allSnapshots);
   }
 
-  private latestSnapshotCache = new Map<string, { snapshot: ContextSnapshot; timestamp: number }>();
-  private static SNAPSHOT_CACHE_TTL = 5000; // 5 seconds
-
   getLatestSnapshot(projectId: string): ContextSnapshot | undefined {
-    const cached = this.latestSnapshotCache.get(projectId);
-    if (cached && Date.now() - cached.timestamp < ProjectManager.SNAPSHOT_CACHE_TTL) {
-      return cached.snapshot;
+    // Storage already caches the list and updates it after local saves and external reloads.
+    let latest: ContextSnapshot | undefined;
+    for (const entry of this.storage.getSnapshots()) {
+      if (entry.projectId === projectId && (!latest || entry.timestamp >= latest.timestamp)) {
+        latest = entry;
+      }
     }
-
-    const snapshots = this.storage.getSnapshots().filter((s) => s.projectId === projectId);
-    if (snapshots.length === 0) {
-      this.latestSnapshotCache.delete(projectId);
-      return undefined;
-    }
-    const latest = snapshots.sort((a, b) => b.timestamp - a.timestamp)[0];
-    this.latestSnapshotCache.set(projectId, { snapshot: latest, timestamp: Date.now() });
     return latest;
   }
 
@@ -579,9 +532,6 @@ export class ProjectManager {
       notes: data.notes.filter((n) => !idSet.has(n.projectId)),
     };
     await this.storage.saveData(newData);
-    for (const id of projectIds) {
-      this.latestSnapshotCache.delete(id);
-    }
   }
 
   async restoreProject(
@@ -592,46 +542,31 @@ export class ProjectManager {
     snapshots?: ContextSnapshot[],
     notes?: Note[]
   ): Promise<void> {
-    const projects = this.getProjects();
-    if (!projects.some((p) => p.id === project.id)) {
-      await this.storage.saveProjects([...projects, project]);
+    // One undo is one write. Partial undo used to leave an incomplete project
+    // and rotate a whole backup generation for each restored task.
+    const data = this.storage.getData();
+    if (data.projects.some((p) => p.id === project.id || projectKey(p) === projectKey(project))) {
+      throw new Error(t('storage.conflict'));
     }
-    const existingTasks = this.getTasks();
-    for (const task of tasks) {
-      if (!existingTasks.some((t) => t.id === task.id)) {
-        await this.storage.addTask(task);
+    const append = <T extends { id: string; projectId: string }>(
+      existing: T[],
+      restored: T[] = []
+    ) => {
+      const ids = new Set(existing.map((item) => item.id));
+      if (restored.some((item) => item.projectId !== project.id || ids.has(item.id))) {
+        throw new Error(t('storage.conflict'));
       }
-    }
-    if (milestones) {
-      const existingMilestones = this.storage.getMilestones();
-      const newMilestones = milestones.filter(
-        (m) => !existingMilestones.some((e) => e.id === m.id)
-      );
-      if (newMilestones.length > 0) {
-        await this.storage.saveMilestones([...existingMilestones, ...newMilestones]);
-      }
-    }
-    if (changelog) {
-      const existingChangelog = this.storage.getChangelog();
-      const newChangelog = changelog.filter((c) => !existingChangelog.some((e) => e.id === c.id));
-      if (newChangelog.length > 0) {
-        await this.storage.saveChangelog([...existingChangelog, ...newChangelog]);
-      }
-    }
-    if (snapshots) {
-      const existingSnapshots = this.storage.getSnapshots();
-      const newSnapshots = snapshots.filter((s) => !existingSnapshots.some((e) => e.id === s.id));
-      if (newSnapshots.length > 0) {
-        await this.storage.saveSnapshots([...existingSnapshots, ...newSnapshots]);
-      }
-    }
-    if (notes) {
-      const existingNotes = this.storage.getNotes();
-      const newNotes = notes.filter((n) => !existingNotes.some((e) => e.id === n.id));
-      if (newNotes.length > 0) {
-        await this.storage.saveNotes([...existingNotes, ...newNotes]);
-      }
-    }
+      return [...existing, ...restored];
+    };
+    await this.storage.saveData({
+      ...data,
+      projects: [...data.projects, project],
+      tasks: append(data.tasks, tasks),
+      milestones: append(data.milestones, milestones),
+      changelog: append(data.changelog, changelog),
+      snapshots: append(data.snapshots, snapshots),
+      notes: append(data.notes, notes),
+    });
   }
 
   private async detectProjectType(rootPath: string, uri?: vscode.Uri): Promise<Project['type']> {
@@ -783,8 +718,8 @@ export class ProjectManager {
     // Check if this directory is a git repo
     try {
       await vscode.workspace.fs.stat(vscode.Uri.joinPath(dirUri, '.git'));
-      const name = path.basename(dirUri.path);
-      const remote = this.extractRemoteFromUri(dirUri);
+      const name = path.posix.basename(dirUri.path);
+      const remote = remoteFromUri(dirUri);
       return [
         {
           id: `git-${nanoid()}`,
@@ -903,8 +838,9 @@ export class ProjectManager {
           await fs.promises.access(folder);
           const gitProjects = await this.findGitRepos(folder, settings.gitMaxDepth);
           for (const project of gitProjects) {
-            if (!detectedPaths.has(project.path)) {
-              detectedPaths.add(project.path);
+            const key = projectKey(project);
+            if (!detectedPaths.has(key)) {
+              detectedPaths.add(key);
               detected.push(project);
             }
           }
@@ -920,8 +856,9 @@ export class ProjectManager {
           await fs.promises.access(folder);
           const vscodeProjects = await this.findVSCodeWorkspaces(folder, 2);
           for (const project of vscodeProjects) {
-            if (!detectedPaths.has(project.path)) {
-              detectedPaths.add(project.path);
+            const key = projectKey(project);
+            if (!detectedPaths.has(key)) {
+              detectedPaths.add(key);
               detected.push(project);
             }
           }
@@ -958,6 +895,10 @@ export class ProjectManager {
 
     const selectedUri = result[0];
     const isRemote = selectedUri.scheme === 'vscode-remote';
+    if (selectedUri.scheme && selectedUri.scheme !== 'file' && !remoteFromUri(selectedUri)) {
+      vscode.window.showWarningMessage(t('project.unsupportedUri', selectedUri.toString()));
+      return;
+    }
     const folderPath = isRemote ? selectedUri.path : selectedUri.fsPath;
 
     const detected = await vscode.window.withProgress(
@@ -982,7 +923,8 @@ export class ProjectManager {
     }
 
     const existing = this.getProjects();
-    const newDetected = detected.filter((d) => !existing.some((e) => e.path === d.path));
+    const existingKeys = new Set(existing.map(projectKey));
+    const newDetected = detected.filter((d) => !existingKeys.has(projectKey(d)));
 
     if (newDetected.length === 0) {
       vscode.window.showInformationMessage(t('detect.allSaved'));
@@ -1003,9 +945,7 @@ export class ProjectManager {
 
     if (!selected || selected.length === 0) return;
 
-    const projectsToAdd = selected.map((s) => s.project);
-    const allProjects = [...existing, ...projectsToAdd];
-    await this.storage.saveProjects(allProjects);
+    const projectsToAdd = await this.appendNewProjects(selected.map((s) => s.project));
 
     vscode.window.showInformationMessage(
       t('detect.added', projectsToAdd.length, projectsToAdd.length !== 1 ? 's' : '')
@@ -1222,257 +1162,74 @@ export class ProjectManager {
     }
 
     let foundPath: string | undefined;
-    let sourceName: string | undefined;
-
-    if (foundSources.length === 1) {
-      foundPath = foundSources[0].path;
-      sourceName = foundSources[0].name;
-    } else if (foundSources.length > 1) {
+    let sourceName = 'JSON';
+    if (foundSources.length) {
       const picked = await vscode.window.showQuickPick(
-        foundSources.map((s) => ({ label: s.name, description: s.path, path: s.path })),
+        [
+          ...foundSources.map((s) => ({ label: s.name, description: s.path, path: s.path })),
+          { label: t('import.chooseJson'), description: '', path: '' },
+        ],
         { placeHolder: t('import.selectIde') }
       );
-      if (picked) {
-        foundPath = picked.path;
-        sourceName = picked.label;
-      }
+      if (!picked) return;
+      foundPath = picked.path;
+      if (foundPath) sourceName = picked.label;
     }
 
     if (!foundPath) {
-      const home = os.homedir();
       const result = await vscode.window.showOpenDialog({
         canSelectFiles: true,
         canSelectFolders: false,
         canSelectMany: false,
-        defaultUri: vscode.Uri.file(home),
+        defaultUri: vscode.Uri.file(os.homedir()),
         filters: { JSON: ['json'] },
         openLabel: t('import.selectFile'),
       });
-
-      if (result && result.length > 0) {
-        foundPath = result[0].fsPath;
-        sourceName = 'Custom';
-      }
-    }
-
-    if (!foundPath) {
-      vscode.window.showWarningMessage(t('import.dataNotFound'));
-      return;
+      if (!result?.length) return;
+      foundPath = result[0].fsPath;
     }
 
     try {
-      const content = await fs.promises.readFile(foundPath, 'utf8');
-      const data = JSON.parse(content);
-
+      const data: unknown = JSON.parse(await fs.promises.readFile(foundPath, 'utf8'));
       if (!Array.isArray(data)) {
         vscode.window.showErrorMessage(t('import.invalidFormat'));
         return;
       }
-
-      const existing = this.getProjects();
-      const candidates: Project[] = [];
-      let skippedCount = 0;
-
-      const ImportedItemSchema = z.object({
-        name: z.string().min(1),
-        rootPath: z.string().min(1),
-        enabled: z.boolean().optional(),
-        tags: z.array(z.string()).optional(),
-        groupName: z.string().optional(),
-        lastOpened: z.number().optional(),
-      });
-
-      for (const item of data) {
-        const parsed = ImportedItemSchema.safeParse(item);
-        if (!parsed.success) {
-          skippedCount++;
-          continue;
-        }
-
-        let projectPath = parsed.data.rootPath
-          .replace(/^~/, os.homedir())
-          .replace(/^\$home/, os.homedir());
-        if (existing.some((e) => e.path === projectPath)) continue;
-
-        let projectType: Project['type'] = 'any';
-        let remoteInfo: Project['remote'] = undefined;
-
-        if (parsed.data.groupName === 'Favorites') {
-          projectType = 'git';
-        }
-
-        if (projectPath.startsWith('vscode-remote://')) {
-          const remoteMatch = projectPath.match(/^vscode-remote:\/\/([^+]+)\+(.+)$/);
-          if (remoteMatch) {
-            const remoteScheme = remoteMatch[1];
-            const remotePath = remoteMatch[2];
-            let remoteType: NonNullable<Project['remote']>['type'] = 'ssh';
-            let host: string | undefined = undefined;
-            let container: string | undefined = undefined;
-            let fsPath = projectPath;
-
-            switch (remoteScheme) {
-              case 'ssh-remote': {
-                remoteType = 'ssh';
-                const firstSlash = remotePath.indexOf('/');
-                if (firstSlash > 0) {
-                  host = remotePath.substring(0, firstSlash);
-                  fsPath = remotePath.substring(firstSlash);
-                } else {
-                  host = remotePath;
-                  fsPath = '/';
-                }
-                break;
-              }
-              case 'attached-container': {
-                remoteType = 'docker';
-                const firstSlash = remotePath.indexOf('/');
-                if (firstSlash > 0) {
-                  container = remotePath.substring(0, firstSlash);
-                  fsPath = remotePath.substring(firstSlash);
-                } else {
-                  container = remotePath;
-                  fsPath = '/';
-                }
-                break;
-              }
-              case 'wsl': {
-                remoteType = 'wsl';
-                const firstSlash = remotePath.indexOf('/');
-                if (firstSlash > 0) {
-                  host = remotePath.substring(0, firstSlash);
-                  fsPath = remotePath.substring(firstSlash);
-                } else {
-                  host = remotePath;
-                  fsPath = '/';
-                }
-                break;
-              }
-              case 'dev-container': {
-                remoteType = 'devcontainer';
-                const firstSlash = remotePath.indexOf('/');
-                if (firstSlash > 0) {
-                  container = remotePath.substring(0, firstSlash);
-                  fsPath = remotePath.substring(firstSlash);
-                } else {
-                  container = remotePath;
-                  fsPath = '/';
-                }
-                break;
-              }
-              case 'codespaces': {
-                remoteType = 'codespaces';
-                const firstSlash = remotePath.indexOf('/');
-                if (firstSlash > 0) {
-                  host = remotePath.substring(0, firstSlash);
-                  fsPath = remotePath.substring(firstSlash);
-                } else {
-                  host = remotePath;
-                  fsPath = '/';
-                }
-                break;
-              }
-            }
-
-            remoteInfo = { type: remoteType, host, container };
-            projectType = remoteType;
-            projectPath = fsPath;
-          }
-        } else if (await this.pathExists(path.join(projectPath, '.git'))) {
-          projectType = 'git';
-        }
-
-        const project: Project = {
-          id: `imported-${nanoid()}`,
-          name: parsed.data.name,
-          path: projectPath,
-          tags: [],
-          enabled: parsed.data.enabled !== false,
-          type: projectType,
-          remote: remoteInfo,
-          lifecycle: inferLifecycle(Date.now()),
-          lastOpened: parsed.data.lastOpened,
-        };
-
-        if (parsed.data.tags && Array.isArray(parsed.data.tags) && parsed.data.tags.length > 0) {
-          const currentTags = this.getTags();
-          for (const tagName of parsed.data.tags) {
-            let tag = currentTags.find((t) => t.name.toLowerCase() === tagName.toLowerCase());
-            if (!tag) {
-              tag = {
-                id: `tag-${nanoid()}`,
-                name: tagName,
-                color: this.getRandomColor(),
-                order: currentTags.length,
-              };
-              await this.storage.addTag(tag);
-            }
-            project.tags.push(tag.id);
-          }
-        }
-
-        candidates.push(project);
+      const { rows, invalid } = await readImportRows(data, this.getProjects());
+      if (!rows.length) {
+        if (invalid) vscode.window.showErrorMessage(t('import.invalidRecords'));
+        else vscode.window.showInformationMessage(t('import.noNewProjects'));
+        return;
       }
+      const selected = await vscode.window.showQuickPick(
+        rows.map((row) => ({
+          label: '$(repo) ' + row.name,
+          description: row.remote
+            ? (row.remote.host || row.remote.container) + ' · ' + row.path
+            : row.path,
+          picked: true,
+          row,
+        })),
+        { canPickMany: true, placeHolder: t('import.selectPlaceholder', sourceName, rows.length) }
+      );
+      if (!selected?.length) return;
 
-      if (candidates.length === 0) {
+      // The selection dialog can stay open while another window changes the library.
+      const current = this.storage.getData();
+      const updated = mergeImport(
+        current,
+        selected.map((item) => item.row)
+      );
+      const count = updated.projects.length - current.projects.length;
+      if (!count) {
         vscode.window.showInformationMessage(t('import.noNewProjects'));
         return;
       }
-
-      const items = candidates.map((p) => ({
-        label: `$(repo) ${p.name}`,
-        description: p.path,
-        picked: true,
-        project: p,
-      }));
-
-      const selected = await vscode.window.showQuickPick(items, {
-        canPickMany: true,
-        placeHolder: t('import.selectPlaceholder', sourceName || 'Custom', candidates.length),
-      });
-
-      if (!selected || selected.length === 0) return;
-
-      const imported = selected.map((s) => s.project);
-      const allProjects = [...existing, ...imported];
-      await this.storage.saveProjects(allProjects);
-      let msg = t(
-        'import.success',
-        imported.length,
-        imported.length !== 1 ? 's' : '',
-        sourceName || 'Custom'
-      );
-      if (skippedCount > 0) {
-        msg += t('import.skipped', skippedCount);
-      }
-      vscode.window.showInformationMessage(msg);
+      await this.storage.saveData(updated);
+      const msg = t('import.success', count, count !== 1 ? 's' : '', sourceName);
+      vscode.window.showInformationMessage(invalid ? msg + t('import.skipped', invalid) : msg);
     } catch (error) {
       vscode.window.showErrorMessage(t('import.failed', String(error)));
-    }
-  }
-
-  private getRandomColor(): string {
-    const colors = [
-      '#FF6B6B',
-      '#4ECDC4',
-      '#FFE66D',
-      '#95E1D3',
-      '#F38181',
-      '#AA96DA',
-      '#FCBAD3',
-      '#A8D8EA',
-      '#96CEB4',
-      '#FECA57',
-    ];
-    return colors[Math.floor(Math.random() * colors.length)];
-  }
-
-  private async pathExists(p: string): Promise<boolean> {
-    try {
-      await fs.promises.access(p);
-      return true;
-    } catch {
-      return false;
     }
   }
 }

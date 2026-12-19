@@ -1,4 +1,5 @@
-import type { Project, StorageData } from '../types';
+import { withMilestoneProgress } from '../utils/milestoneProgress';
+import { inferLifecycle, type Project, type StorageData } from '../types';
 
 /** Explicitly selected project metadata only: never read source files or credentials. */
 export function buildAIContext(project: Project, data: StorageData): string {
@@ -19,7 +20,7 @@ export function buildAIContext(project: Project, data: StorageData): string {
           name: project.name,
           description: project.description,
           type: project.type,
-          lifecycle: project.lifecycleOverride ?? project.lifecycle,
+          lifecycle: inferLifecycle(project.lastOpened, project.lifecycleOverride),
           tags: project.tags.map((id) => data.tags.find((tag) => tag.id === id)?.name ?? id),
         },
         openTaskCount: tasks.length,
@@ -32,7 +33,11 @@ export function buildAIContext(project: Project, data: StorageData): string {
         milestones: data.milestones
           .filter((m) => m.projectId === project.id)
           .slice(0, 20)
-          .map((m) => ({ title: m.title, status: m.status, progress: m.progress })),
+          .map((m) => ({
+            title: m.title,
+            status: m.status,
+            progress: withMilestoneProgress(m, data.tasks).progress,
+          })),
         latestSnapshot: latest
           ? { timestamp: latest.timestamp, gitBranch: latest.gitBranch }
           : undefined,

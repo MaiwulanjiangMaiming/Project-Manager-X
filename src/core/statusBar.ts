@@ -17,7 +17,9 @@ export class StatusBarIntegration {
     }
     const taskInfo = openTaskCount > 0 ? ` (${openTaskCount} tasks)` : '';
     this.statusBarItem.text = `$(folder) ${project.name}${taskInfo}`;
-    this.statusBarItem.tooltip = `${project.name} - ${project.path}`;
+    const remote = project.remote?.host || project.remote?.container;
+    const prefix = remote ? `${project.remote?.type}:${remote}` : '';
+    this.statusBarItem.tooltip = `${project.name} - ${prefix}${project.path}`;
     this.statusBarItem.show();
   }
 

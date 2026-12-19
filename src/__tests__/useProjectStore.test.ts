@@ -133,3 +133,16 @@ describe('useProjectStore.loadState', () => {
     expect(useProjectStore.getState().showGlobalTasks).toBe(true);
   });
 });
+
+it('applies the compact preference initially and preserves a manual toggle on refresh', () => {
+  useProjectStore.setState({ configuredCompactView: undefined, viewMode: 'detailed' });
+  const load = useProjectStore.getState().loadState;
+  load({ ...makePayload(), compactView: true });
+  expect(useProjectStore.getState().viewMode).toBe('compact');
+  useProjectStore.getState().setViewMode('detailed');
+  load({ ...makePayload(), compactView: true });
+  expect(useProjectStore.getState().viewMode).toBe('detailed');
+  load({ ...makePayload(), compactView: false });
+  load({ ...makePayload(), compactView: true });
+  expect(useProjectStore.getState().viewMode).toBe('compact');
+});

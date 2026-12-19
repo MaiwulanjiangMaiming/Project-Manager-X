@@ -1,8 +1,10 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
-import * as path from 'path';
+import { getGitBranch } from '../core/gitBranch';
+import { isRemoteProject } from '../core/projectIdentity';
 import { Container } from '../core/container';
-import { Project } from '../types';
+import { inferLifecycle, type Project } from '../types';
+import { exportProjects } from '../core/projectTransfer';
 import { formatLastOpened } from '../utils/dateUtils';
 import { t } from '../core/i18n';
 
@@ -26,6 +28,7 @@ export function registerProjectCommands(
       async (projectId?: string) => {
         if (projectId) {
           await container.projectManager.deleteProject(projectId);
+          container.onRefreshNeeded?.();
         }
       }
     ),
@@ -35,6 +38,7 @@ export function registerProjectCommands(
       async (project?: Project) => {
         if (project) {
           await container.projectManager.updateProject(project);
+          container.onRefreshNeeded?.();
         }
       }
     ),
@@ -48,34 +52,9 @@ export function registerProjectCommands(
 
       const tasks = container.projectManager.getTasks();
 
-      // 获取每个项目的 Git 分支（如果可能）
-      const gitBranchCache = new Map<string, string | undefined>();
-      const getGitBranch = async (projectPath: string): Promise<string | undefined> => {
-        const cached = gitBranchCache.get(projectPath);
-        if (cached !== undefined) return cached;
-
-        try {
-          const gitDir = path.join(projectPath, '.git');
-          const stat = await fs.promises.stat(gitDir).catch(() => null);
-          if (!stat) {
-            gitBranchCache.set(projectPath, undefined);
-            return undefined;
-          }
-          const headFile = path.join(gitDir, 'HEAD');
-          const head = (await fs.promises.readFile(headFile, 'utf-8')).trim();
-          let result: string | undefined;
-          if (head.startsWith('ref: refs/heads/')) {
-            result = head.replace('ref: refs/heads/', '');
-          } else {
-            result = head.slice(0, 8); // detached HEAD, show commit hash
-          }
-          gitBranchCache.set(projectPath, result);
-          return result;
-        } catch {
-          gitBranchCache.set(projectPath, undefined);
-          return undefined;
-        }
-      };
+      const showGitStatus = vscode.workspace
+        .getConfiguration('projectManagerPro')
+        .get<boolean>('showGitStatus', true);
 
       // 按最后打开时间排序（最近的在前）
       const sortedProjects = [...projects].sort((a, b) => {
@@ -84,17 +63,14 @@ export function registerProjectCommands(
         return bTime - aTime;
       });
 
-      const isRemoteProject = (p: Project) =>
-        !!p.remote || ['ssh', 'docker', 'wsl', 'devcontainer', 'codespaces'].includes(p.type);
-
       const items = await Promise.all(
         sortedProjects.map(async (p) => {
           const pendingTasks = tasks.filter(
             (t) => t.projectId === p.id && t.status !== 'done' && t.status !== 'cancelled'
           ).length;
           const remote = isRemoteProject(p);
-          const branch = remote ? undefined : await getGitBranch(p.path);
-          const lastOpened = formatLastOpened(p.lastOpened);
+          const branch = showGitStatus && !remote ? await getGitBranch(p.path) : undefined;
+          const lastOpened = formatLastOpened(p.lastOpened, t);
 
           // 构建 description: 远程标识 + Git 分支 + 待办任务数
           const descParts: string[] = [];
@@ -143,7 +119,8 @@ export function registerProjectCommands(
       const format = await vscode.window.showQuickPick(
         [
           { label: 'Markdown', description: '.md', value: 'md' as const },
-          { label: 'JSON', description: '.json', value: 'json' as const },
+          { label: 'JSON', description: t('export.json'), value: 'json' as const },
+          { label: 'JSON', description: t('export.archive'), value: 'archive' as const },
           { label: 'CSV', description: '.csv', value: 'csv' as const },
         ],
         { placeHolder: t('command.exportFormat') }
@@ -156,13 +133,12 @@ export function registerProjectCommands(
       let filters: Record<string, string[]>;
 
       switch (format.value) {
+        case 'archive':
         case 'json': {
-          const exportData = projects.map((p) => ({
-            ...p,
-            tasks: tasks.filter((t) => t.projectId === p.id),
-          }));
-          content = JSON.stringify(exportData, null, 2);
-          defaultName = 'projects-export.json';
+          const archive = format.value === 'archive';
+          const rows = exportProjects(container.projectManager.getStorageData(), archive);
+          content = JSON.stringify(rows, null, 2);
+          defaultName = archive ? 'projects-archive.json' : 'projects-export.json';
           filters = { JSON: ['json'] };
           break;
         }
@@ -213,7 +189,7 @@ export function registerProjectCommands(
             markdown += `## ${project.name}\n`;
             markdown += `- **Path**: ${project.path}\n`;
             markdown += `- **Type**: ${project.type}\n`;
-            markdown += `- **Lifecycle**: ${project.lifecycle}\n`;
+            markdown += `- **Lifecycle**: ${inferLifecycle(project.lastOpened, project.lifecycleOverride)}\n`;
             if (project.tags.length > 0) {
               markdown += `- **Tags**: ${project.tags.join(', ')}\n`;
             }

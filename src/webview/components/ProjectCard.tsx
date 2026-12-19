@@ -58,6 +58,9 @@ function ProjectCard({
   const isRemote =
     project.remote || ['ssh', 'docker', 'wsl', 'devcontainer', 'codespaces'].includes(project.type);
 
+  const target = project.remote?.host || project.remote?.container;
+  const remoteLabel = target ? `${project.remote?.type}:${target}` : project.type;
+
   const handleSaveEdit = () => {
     if (editName.trim()) {
       onUpdateProject({ ...project, name: editName.trim() });
@@ -153,6 +156,7 @@ function ProjectCard({
               }}
             >
               {project.name}
+              {isCompact && isRemote && ` · ${remoteLabel}`}
             </span>
           )}
           {project.pathExists === false && (
@@ -213,7 +217,9 @@ function ProjectCard({
         {!isCompact && (
           <>
             <div className="project-card-meta">
-              <span className="project-path">{project.path}</span>
+              <span className="project-path">
+                {isRemote ? `${remoteLabel}${project.path}` : project.path}
+              </span>
               <span className="project-date">
                 {formatLastOpened(project.lastOpened, t) || t('webview.project.neverOpened')}
               </span>
@@ -285,14 +291,16 @@ function ProjectCard({
 
           {showMenu && (
             <div className="project-menu">
-              <button
-                onClick={() => {
-                  onShowInFolder(project.id);
-                  setShowMenu(false);
-                }}
-              >
-                {t('webview.project.showInFolder')}
-              </button>
+              {!isRemote && (
+                <button
+                  onClick={() => {
+                    onShowInFolder(project.id);
+                    setShowMenu(false);
+                  }}
+                >
+                  {t('webview.project.showInFolder')}
+                </button>
+              )}
               <button
                 onClick={() => {
                   onAddToWorkspace(project.id);
@@ -347,11 +355,7 @@ function ProjectCard({
                     icon: '📋',
                     label: t('webview.project.copyConnectionInfo'),
                     onClick: () => {
-                      const info =
-                        project.remote?.host || project.remote?.container || project.path;
-                      navigator.clipboard.writeText(
-                        `${project.remote?.type || project.type}: ${info}${project.path}`
-                      );
+                      navigator.clipboard.writeText(`${remoteLabel}${project.path}`);
                     },
                   },
                 ]

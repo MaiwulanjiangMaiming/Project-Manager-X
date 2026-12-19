@@ -13,6 +13,10 @@ const en: TranslationMap = {
   'storage.conflict': 'Another window changed the same data. Refresh and try again.',
   'storage.busy': 'Another save is in progress. Please try again shortly.',
   'storage.backupFailed': 'Could not create a backup. Save cancelled.',
+  'import.chooseJson': 'Choose a JSON file…',
+  'import.invalidRecords': 'No valid projects found in this file.',
+  'export.archive': 'Full project archive including notes, changelogs, milestones and snapshots',
+  'export.json': 'Projects, tags and tasks',
   'ai.copyContext': 'Copy AI context',
   'ai.selectProject': 'Select a project to copy its AI context',
   'ai.projectNotFound': 'Project not found',
@@ -409,7 +413,7 @@ const en: TranslationMap = {
   'import.skipped': ' ({0} skipped due to invalid data)',
   'import.failed': 'Failed to import: {0}',
   'import.selectIde': 'Select IDE to import from',
-  'import.selectFile': 'Select projects.json',
+  'import.selectFile': 'Select JSON file',
 };
 
 const zh: TranslationMap = {
@@ -800,6 +804,10 @@ const zh: TranslationMap = {
   'storage.conflict': '另一个窗口修改了同一条数据，请刷新后重试。',
   'storage.busy': '正在保存数据，请稍后重试。',
   'storage.backupFailed': '备份失败，已取消本次保存。',
+  'import.chooseJson': '选择 JSON 文件…',
+  'import.invalidRecords': '文件中没有格式正确的项目。',
+  'export.archive': '完整项目归档，含笔记、更新日志、里程碑和快照',
+  'export.json': '项目、标签和任务',
   'import.dataNotFound': '找不到 Project Manager 数据文件',
   'import.invalidFormat': '无效的 Project Manager 数据格式',
   'import.noNewProjects': '没有新项目可导入',
@@ -808,7 +816,7 @@ const zh: TranslationMap = {
   'import.skipped': '（{0} 个因数据无效已跳过）',
   'import.failed': '导入失败：{0}',
   'import.selectIde': '选择要导入的 IDE',
-  'import.selectFile': '选择 projects.json',
+  'import.selectFile': '选择 JSON 文件',
 };
 
 const locales: Record<string, TranslationMap> = { en, zh };

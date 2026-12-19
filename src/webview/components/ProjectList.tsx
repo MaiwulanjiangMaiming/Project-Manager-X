@@ -10,7 +10,7 @@ interface ProjectListProps {
   viewMode: 'detailed' | 'compact';
   isManageMode?: boolean;
   selectedProjectIds?: Set<string>;
-  currentWorkspacePath?: string | null;
+  currentProjectIds?: Set<string>;
   onToggleProjectSelection?: (projectId: string) => void;
   onOpenProject: (projectId: string) => void;
   onOpenInNewWindow: (projectId: string) => void;
@@ -29,7 +29,7 @@ function ProjectList({
   viewMode,
   isManageMode,
   selectedProjectIds,
-  currentWorkspacePath,
+  currentProjectIds,
   onToggleProjectSelection,
   onOpenProject,
   onOpenInNewWindow,
@@ -50,6 +50,7 @@ function ProjectList({
 
   const { focusedIndex, setFocusedIndex } = useKeyboardNav({
     itemCount: flatProjects.length,
+    enabled: !isManageMode,
     onSelect: (i) => onOpenProject(flatProjects[i].id),
     onSecondarySelect: (i) => onOpenInNewWindow(flatProjects[i].id),
     onDelete: (i) => onDeleteProject(flatProjects[i].id),
@@ -138,7 +139,7 @@ function ProjectList({
         viewMode={viewMode}
         isManageMode={isManageMode}
         isSelected={selectedProjectIds?.has(project.id) ?? false}
-        isCurrentWorkspace={currentWorkspacePath === project.path}
+        isCurrentWorkspace={currentProjectIds?.has(project.id)}
         onToggleSelection={onToggleProjectSelection}
         onOpenProject={onOpenProject}
         onOpenInNewWindow={onOpenInNewWindow}

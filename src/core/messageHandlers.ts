@@ -146,8 +146,9 @@ register('refreshProjects', async (_msg, container, refresh) => {
   refresh();
 });
 
-register('addDetectFolder', async (_msg, container) => {
+register('addDetectFolder', async (_msg, container, refresh) => {
   await container.projectManager.addDetectFolder();
+  refresh();
 });
 
 register('editProjectsFile', async (_msg, container) => {

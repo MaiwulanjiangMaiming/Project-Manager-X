@@ -12,6 +12,7 @@ import { MessageQueue } from './core/messageQueue';
 import { Container } from './core/container';
 import { getMessageHandler } from './core/messageHandlers';
 import { registerAllCommands } from './commands';
+import { currentProjects, isRemoteProject, projectKey } from './core/projectIdentity';
 import { WebviewMessage, Project, Task, ContextSnapshot, StorageData } from './types';
 import { RpcError } from './webview/rpc/RpcError';
 import { initI18n, getLocale, getTranslations, t } from './core/i18n';
@@ -52,6 +53,9 @@ export async function activate(context: vscode.ExtensionContext) {
   // Wire up the refresh callback so command handlers can push data to the
   // webview without needing a direct reference to the provider.
   container.onRefreshNeeded = () => provider.refresh();
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeWorkspaceFolders(() => provider.refresh())
+  );
 
   // After we write a data file ourselves, update the SmartFileWatcher's
   // content hash so the subsequent file-watcher event can be recognised as
@@ -285,39 +289,41 @@ class ProjectManagerWebviewProvider implements vscode.WebviewViewProvider {
     return { projectId, snapshot };
   }
 
+  private pathCheckGeneration = 0;
+
   refresh(): void {
     const data = this.container.projectManager.getStorageData();
 
-    const workspaceFolders = vscode.workspace.workspaceFolders;
-    const currentWorkspacePath =
-      workspaceFolders && workspaceFolders.length > 0 ? workspaceFolders[0].uri.fsPath : null;
+    const matches = currentProjects(data.projects);
 
     // Do not block the extension host checking every project path synchronously.
     // Remote projects are always assumed reachable; local projects get an async
     // batched check that pushes a targeted update back to the webview.
     const projectsInitial = data.projects.map((p) => ({
       ...p,
-      pathExists: p.remote ? true : undefined,
+      pathExists: isRemoteProject(p) ? true : undefined,
     }));
 
-    this.enqueueStateUpdate(data, projectsInitial, currentWorkspacePath);
-    this.checkProjectPathsAsync(data.projects);
+    this.enqueueStateUpdate(
+      data,
+      projectsInitial,
+      matches.map((p) => p.id)
+    );
+    void this.checkProjectPathsAsync(data.projects, ++this.pathCheckGeneration);
 
-    if (currentWorkspacePath) {
-      const matched = data.projects.find((p: Project) => p.path === currentWorkspacePath);
-      if (matched) {
-        const openTasks = data.tasks.filter(
+    const matched = matches[0];
+    const openTasks = matched
+      ? data.tasks.filter(
           (t: Task) => t.projectId === matched.id && t.status !== 'done' && t.status !== 'cancelled'
-        ).length;
-        this.container.statusBar.update(matched, openTasks);
-      }
-    }
+        ).length
+      : 0;
+    this.container.statusBar.update(matched, openTasks);
   }
 
   private enqueueStateUpdate(
     data: StorageData,
     projects: Project[],
-    currentWorkspacePath: string | null
+    currentProjectIds: string[]
   ): void {
     messageQueue.enqueue({
       type: 'stateUpdated',
@@ -330,16 +336,19 @@ class ProjectManagerWebviewProvider implements vscode.WebviewViewProvider {
         notes: data.notes,
         tags: data.tags,
         settings: data.settings,
+        compactView: vscode.workspace
+          .getConfiguration('projectManagerPro')
+          .get<boolean>('compactView', false),
         version: this.context.extension.packageJSON.version,
-        currentWorkspacePath,
+        currentProjectIds,
         locale: getLocale(),
         i18n: getTranslations(),
       },
     });
   }
 
-  private async checkProjectPathsAsync(projects: Project[]): Promise<void> {
-    const localProjects = projects.filter((p) => !p.remote);
+  private async checkProjectPathsAsync(projects: Project[], generation: number): Promise<void> {
+    const localProjects = projects.filter((p) => !isRemoteProject(p));
     if (localProjects.length === 0) return;
 
     // Batch checks in chunks to avoid spawning too many fs operations at once.
@@ -358,6 +367,7 @@ class ProjectManagerWebviewProvider implements vscode.WebviewViewProvider {
           }
         })
       );
+      if (generation !== this.pathCheckGeneration) return;
       results.push(...batchResults);
     }
 
@@ -435,8 +445,8 @@ async function runAutoDetectIfEnabled(
     if (detected.length === 0) return;
 
     const existing = container.projectManager.getProjects();
-    const existingPaths = new Set(existing.map((p) => p.path));
-    const newProjects = detected.filter((p) => !existingPaths.has(p.path));
+    const existingPaths = new Set(existing.map(projectKey));
+    const newProjects = detected.filter((p) => !existingPaths.has(projectKey(p)));
     if (newProjects.length === 0) return;
 
     const add = await vscode.window.showInformationMessage(
@@ -464,8 +474,7 @@ async function runAutoDetectIfEnabled(
       projectsToAdd = selected.map((s) => s.project);
     }
 
-    const allProjects = [...existing, ...projectsToAdd];
-    await container.projectManager.getStorage().saveProjects(allProjects);
+    projectsToAdd = await container.projectManager.appendNewProjects(projectsToAdd);
     provider.refresh();
     vscode.window.showInformationMessage(
       t('detect.added', projectsToAdd.length, projectsToAdd.length !== 1 ? 's' : '')

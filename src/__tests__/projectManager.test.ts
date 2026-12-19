@@ -2,7 +2,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as vscode from 'vscode';
 import { ProjectManager } from '../core/projectManager';
 import { Storage } from '../core/storage';
-import { Project, Task, Tag, Settings, ContextSnapshot } from '../types';
+import type { Project, Task, Tag, Settings, ContextSnapshot, StorageData } from '../types';
+
+function setWorkspaceFolders(workspaceFolders: readonly vscode.WorkspaceFolder[] | undefined) {
+  Object.assign(vscode.workspace, { workspaceFolders });
+}
 
 function createMockStorage(): Storage {
   let projects: Project[] = [];
@@ -82,7 +86,7 @@ function createMockStorage(): Storage {
       changelog: [],
       notes: [],
     })),
-    saveData: vi.fn(async (data: any) => {
+    saveData: vi.fn(async (data: StorageData) => {
       projects = data.projects;
       tasks = data.tasks;
       tags = data.tags;
@@ -134,7 +138,7 @@ function createMockContext(): vscode.ExtensionContext {
     subscriptions: [],
     extensionPath: '/mock/extension',
     extensionUri: { fsPath: '/mock/extension', scheme: 'file' } as vscode.Uri,
-    environmentVariableCollection: {} as any,
+    environmentVariableCollection: {},
     storageUri: { fsPath: '/mock/storage', scheme: 'file' } as vscode.Uri,
     globalStorageUri: { fsPath: '/mock/globalStorage', scheme: 'file' } as vscode.Uri,
     logUri: { fsPath: '/mock/log', scheme: 'file' } as vscode.Uri,
@@ -263,7 +267,7 @@ describe('ProjectManager', () => {
           lifecycle: 'active',
         },
       ];
-      (mockStorage.forceReloadProjects as any).mockResolvedValueOnce(reloaded);
+      vi.mocked(mockStorage.forceReloadProjects).mockResolvedValueOnce(reloaded);
 
       const result = await manager.forceReloadProjects();
 
@@ -272,7 +276,7 @@ describe('ProjectManager', () => {
     });
 
     it('refreshProjects should also force a disk reload (not just toast)', async () => {
-      (mockStorage.forceReloadProjects as any).mockClear();
+      vi.mocked(mockStorage.forceReloadProjects).mockClear();
       await manager.refreshProjects();
       expect(mockStorage.forceReloadProjects).toHaveBeenCalledTimes(1);
     });
@@ -280,18 +284,18 @@ describe('ProjectManager', () => {
 
   describe('saveCurrentProject', () => {
     it('should save current workspace as project', async () => {
-      (vscode.workspace as any).workspaceFolders = [
+      setWorkspaceFolders([
         {
-          uri: { fsPath: '/home/user/my-project' },
+          uri: vscode.Uri.file('/home/user/my-project'),
           name: 'my-project',
           index: 0,
         },
-      ];
+      ]);
 
       const result = await manager.saveCurrentProject();
 
       expect(mockStorage.saveProjects).toHaveBeenCalled();
-      const savedProjects = (mockStorage.saveProjects as any).mock.calls[0][0];
+      const savedProjects = vi.mocked(mockStorage.saveProjects).mock.calls[0][0];
       expect(savedProjects).toHaveLength(1);
       expect(savedProjects[0].name).toBe('my-project');
       expect(savedProjects[0].path).toBe('/home/user/my-project');
@@ -299,7 +303,7 @@ describe('ProjectManager', () => {
     });
 
     it('should warn when no workspace is open', async () => {
-      (vscode.workspace as any).workspaceFolders = undefined;
+      setWorkspaceFolders(undefined);
 
       const result = await manager.saveCurrentProject();
 
@@ -319,13 +323,13 @@ describe('ProjectManager', () => {
         lifecycle: 'active',
       };
       await mockStorage.saveProjects([existing]);
-      (vscode.workspace as any).workspaceFolders = [
+      setWorkspaceFolders([
         {
-          uri: { fsPath: '/home/user/existing' },
+          uri: vscode.Uri.file('/home/user/existing'),
           name: 'existing',
           index: 0,
         },
-      ];
+      ]);
 
       const result = await manager.saveCurrentProject();
 
@@ -570,4 +574,36 @@ describe('ProjectManager', () => {
       expect(latest).toBeUndefined();
     });
   });
+});
+
+it('restores the project and all linked records with a single save and refuses a conflicting undo', async () => {
+  const db = createMockStorage();
+  const pm = new ProjectManager(createMockContext(), db);
+  const p: Project = {
+    id: 'p',
+    name: 'Test',
+    path: '/test',
+    type: 'node',
+    tags: [],
+    enabled: true,
+    lifecycle: 'active',
+  };
+  const tasks: Task[] = Array.from({ length: 14 }, (_, i) => ({
+    id: 't' + i,
+    projectId: 'p',
+    title: 'Task ' + i,
+    category: 'feature',
+    priority: 'medium',
+    status: 'todo',
+    createdAt: 5,
+    updatedAt: 5,
+    tags: [],
+  }));
+  const snapshots = [{ id: 's', projectId: 'p', timestamp: 3 }];
+  await pm.restoreProject(p, tasks, [], [], snapshots);
+  expect(db.saveData).toHaveBeenCalledOnce();
+  expect(db.getTasks()).toEqual(tasks);
+  expect(db.getSnapshots()).toEqual(snapshots);
+  await expect(pm.restoreProject({ ...p, id: 'other' }, tasks)).rejects.toThrow();
+  expect(db.saveData).toHaveBeenCalledOnce();
 });

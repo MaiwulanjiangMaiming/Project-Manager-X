@@ -1,4 +1,4 @@
-import React, { memo } from 'react';
+import React, { memo, useEffect, useRef } from 'react';
 import { Settings } from '../../types';
 import { useT } from '../hooks/useT';
 
@@ -32,6 +32,38 @@ function SearchBar({
   onImportFromProjectManager,
 }: SearchBarProps) {
   const t = useT();
+  const search = useRef<React.ElementRef<'input'>>(null);
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey
+      )
+        return;
+      const target = event.target as HTMLElement;
+      if (
+        target.isContentEditable ||
+        target.closest?.('textarea, select, button, a, [role="menu"]')
+      )
+        return;
+      if (event.key === '/' && target.tagName !== 'INPUT') {
+        event.preventDefault();
+        search.current?.focus();
+      } else if (
+        event.key === 'Escape' &&
+        (target === search.current || target.tagName !== 'INPUT')
+      ) {
+        event.preventDefault();
+        onChange('');
+        search.current?.blur();
+      }
+    };
+    document.addEventListener('keydown', shortcut);
+    return () => document.removeEventListener('keydown', shortcut);
+  }, [onChange]);
   return (
     <div className="search-bar">
       <div className="search-input-wrapper">
@@ -40,7 +72,9 @@ function SearchBar({
         </svg>
         <input
           type="text"
+          ref={search}
           className="search-input"
+          aria-label={t('webview.searchPlaceholder')}
           placeholder={t('webview.searchPlaceholder')}
           value={value}
           onChange={(e) => {

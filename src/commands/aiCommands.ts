@@ -8,16 +8,23 @@ export function registerAICommands(container: Container): vscode.Disposable[] {
     vscode.commands.registerCommand(
       'projectManagerPro.copyAIContext',
       async (projectId?: string) => {
-        const data = container.projectManager.getStorageData();
-        let project = data.projects.find((p) => p.id === projectId);
         if (!projectId) {
           const selected = await vscode.window.showQuickPick(
-            data.projects.map((p) => ({ label: p.name, description: p.path, project: p })),
+            container.projectManager.getProjects().map((p) => ({
+              label: p.name,
+              description: p.remote
+                ? (p.remote.host || p.remote.container) + ' · ' + p.path
+                : p.path,
+              id: p.id,
+            })),
             { placeHolder: t('ai.selectProject') }
           );
-          project = selected?.project;
-          if (!project) return;
+          if (!selected) return;
+          projectId = selected.id;
         }
+        // The picker may have been open during an external refresh.
+        const data = container.projectManager.getStorageData();
+        const project = data.projects.find((p) => p.id === projectId);
         if (!project) throw new Error(t('ai.projectNotFound'));
         await vscode.env.clipboard.writeText(buildAIContext(project, data));
         vscode.window.showInformationMessage(t('ai.copied'));

@@ -57,13 +57,13 @@ export default function App() {
   const setLoading = useProjectStore((s) => s.setLoading);
   const loadState = useProjectStore((s) => s.loadState);
   const isManageMode = useProjectStore((s) => s.isManageMode);
-  const selectedProjectIds = useProjectStore((s) => s.selectedProjectIds);
+  const projectSelection = useProjectStore((s) => s.selectedProjectIds);
   const toggleManageMode = useProjectStore((s) => s.toggleManageMode);
   const toggleProjectSelection = useProjectStore((s) => s.toggleProjectSelection);
   const selectAllProjects = useProjectStore((s) => s.selectAllProjects);
   const deselectAllProjects = useProjectStore((s) => s.deselectAllProjects);
   const exitManageMode = useProjectStore((s) => s.exitManageMode);
-  const currentWorkspacePath = useProjectStore((s) => s.currentWorkspacePath);
+  const currentProjectIds = useProjectStore((s) => s.currentProjectIds);
   const version = useProjectStore((s) => s.version);
 
   const [draggedProjectId, setDraggedProjectId] = useState<string | null>(null);
@@ -103,6 +103,15 @@ export default function App() {
     }
     return result;
   }, [projects, tags, searchQuery, selectedTag, sortBy]);
+
+  const selectedProjectIds = useMemo(
+    () => new Set(filteredProjects.filter((p) => projectSelection.has(p.id)).map((p) => p.id)),
+    [filteredProjects, projectSelection]
+  );
+
+  useEffect(() => {
+    deselectAllProjects();
+  }, [searchQuery, selectedTag, deselectAllProjects]);
 
   useEffect(() => {
     const cleanupTooltip = initTooltip();
@@ -569,7 +578,7 @@ export default function App() {
               viewMode={viewMode}
               isManageMode={isManageMode}
               selectedProjectIds={selectedProjectIds}
-              currentWorkspacePath={currentWorkspacePath}
+              currentProjectIds={currentProjectIds}
               onToggleProjectSelection={toggleProjectSelection}
               onOpenProject={handleOpenProject}
               onOpenInNewWindow={handleOpenInNewWindow}

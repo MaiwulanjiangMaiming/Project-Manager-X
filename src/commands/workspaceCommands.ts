@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { Container } from '../core/container';
 import { t } from '../core/i18n';
+import { currentProjects } from '../core/projectIdentity';
 
 export function registerWorkspaceCommands(
   ctx: vscode.ExtensionContext,
@@ -11,6 +12,7 @@ export function registerWorkspaceCommands(
   return [
     vscode.commands.registerCommand('projectManagerPro.addDetectFolder', async () => {
       await container.projectManager.addDetectFolder();
+      container.onRefreshNeeded?.();
     }),
 
     vscode.commands.registerCommand('projectManagerPro.editProjectsFile', async () => {
@@ -19,71 +21,16 @@ export function registerWorkspaceCommands(
 
     vscode.commands.registerCommand('projectManagerPro.importFromProjectManager', async () => {
       await container.projectManager.importFromProjectManager();
+      container.onRefreshNeeded?.();
     }),
 
     vscode.commands.registerCommand('projectManagerPro.autoMatchWorkspace', async () => {
-      const workspaceFolders = vscode.workspace.workspaceFolders;
-      if (!workspaceFolders || workspaceFolders.length === 0) return;
-
-      const projects = container.projectManager.getProjects();
-      let matchedAny = false;
-
-      for (const folder of workspaceFolders) {
-        const uri = folder.uri;
-        const isRemote = uri.scheme === 'vscode-remote';
-        // Use uri.path for remote, uri.fsPath for local — consistent with
-        // how saveCurrentProject stores the path.
-        const workspacePath = isRemote ? uri.path : uri.fsPath;
-
-        // Parse remote authority (e.g. "ssh-remote+host" → type=ssh, host=host)
-        // to match against project.remote metadata.
-        let remoteKind = '';
-        let remoteTarget = '';
-        if (isRemote) {
-          const authority = uri.authority;
-          const plusIdx = authority.indexOf('+');
-          if (plusIdx >= 0) {
-            remoteKind = authority.slice(0, plusIdx);
-            remoteTarget = decodeURIComponent(authority.slice(plusIdx + 1));
-          }
-        }
-
-        const matched = projects.find((p) => {
-          if (p.path !== workspacePath) return false;
-          if (!isRemote) return !p.remote; // local: match projects without remote info
-          // Remote: verify remote type and host/container match
-          if (!p.remote) return false;
-          switch (remoteKind) {
-            case 'ssh-remote':
-              return p.remote.type === 'ssh' && p.remote.host === remoteTarget;
-            case 'wsl':
-              return p.remote.type === 'wsl' && p.remote.host === remoteTarget;
-            case 'dev-container':
-              return p.remote.type === 'devcontainer' && p.remote.container === remoteTarget;
-            case 'attached-container':
-              return p.remote.type === 'docker' && p.remote.container === remoteTarget;
-            case 'codespaces':
-              return p.remote.type === 'codespaces' && p.remote.host === remoteTarget;
-            default:
-              return true;
-          }
-        });
-
-        if (!matched) continue;
-
-        const updated = { ...matched, lastOpened: Date.now() };
-        await container.projectManager.updateProject(updated);
-        const openTasks = container.projectManager
-          .getTasks(updated.id)
-          .filter((t) => t.status !== 'done' && t.status !== 'cancelled').length;
-        container.statusBar.update(updated, openTasks);
-        vscode.window.setStatusBarMessage(t('matched', updated.name), 3000);
-        matchedAny = true;
+      const matches = currentProjects(container.projectManager.getProjects());
+      await container.projectManager.markProjectsOpened(matches.map((p) => p.id));
+      if (matches.length > 0) {
+        vscode.window.setStatusBarMessage(t('matched', matches[0].name), 3000);
       }
-
-      if (matchedAny) {
-        container.onRefreshNeeded?.();
-      }
+      container.onRefreshNeeded?.();
     }),
 
     vscode.commands.registerCommand('projectManagerPro.restoreBackup', async () => {
