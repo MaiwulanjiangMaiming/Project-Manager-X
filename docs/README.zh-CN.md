@@ -8,7 +8,7 @@
   <a href="https://marketplace.visualstudio.com/items?itemName=MaiwulanjiangMaiming.project-manager-x"><img src="https://img.shields.io/badge/VS%20Code-Marketplace-007ACC" alt="VS Code Marketplace" height="20" /></a>
   <a href="https://open-vsx.org/extension/maiwulanjiangmaiming/project-manager-x"><img src="https://img.shields.io/open-vsx/v/maiwulanjiangmaiming/project-manager-x?label=Open%20VSX&amp;color=5B4397" alt="Open VSX version" height="20" /></a>
   <a href="https://github.com/MaiwulanjiangMaiming/Project-Manager-X"><img src="https://img.shields.io/badge/GitHub-Project--Manager--X-181717?logo=github" alt="GitHub repository" height="20" /></a>
-  <a href="https://github.com/MaiwulanjiangMaiming/Project-Manager-X/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-278451" alt="GPL-3.0 license" height="20" /></a>
+  <a href="https://github.com/MaiwulanjiangMaiming/Project-Manager-X/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="License: MITNC-1.0" height="20" /></a>
 </p>
 
 <p align="center"><a href="https://github.com/MaiwulanjiangMaiming/Project-Manager-X/blob/main/README.md">English</a></p>
@@ -65,6 +65,10 @@ macOS 上用 **⌘+Option+S** 保存项目，**⌘+Option+P** 切换项目。调
 | [MatrixSpy](https://github.com/MaiwulanjiangMaiming/MatrixSpy) | 对比两次实验的 MATLAB `.mat` 结果，导出需要的数组。    | [VS Code](https://marketplace.visualstudio.com/items?itemName=MaiwulanjiangMaiming.matrixspy) · [Open VSX](https://open-vsx.org/extension/maiwulanjiangmaiming/matrixspy) |
 | [NiftiSpy](https://github.com/MaiwulanjiangMaiming/NiftiSpy)   | 在本地或 Remote-SSH 工作区浏览 NIfTI 和 NumPy 体数据。 | [VS Code](https://marketplace.visualstudio.com/items?itemName=MaiwulanjiangMaiming.niftispy) · [Open VSX](https://open-vsx.org/extension/maiwulanjiangmaiming/niftispy)   |
 
----
+## 许可
 
-[GPL-3.0 许可](../LICENSE) · [参与开发](../CONTRIBUTING.md)
+本项目的原创内容采用 [MIT + NO CLAUDE（MITNC-1.0）](https://github.com/the-shop/mitnc/blob/v1.0/LICENSE)。本许可不向 Anthropic、其关联公司及第 2 条所列的其他排除方授予权利。独立用户仍可为自己的用途选择工具。
+
+[此前已授权的版本](https://github.com/MaiwulanjiangMaiming/Project-Manager-X/blob/358ce46d6f9318253977843a4e160c02623dab80/LICENSE)继续适用原许可，第三方组件保留各自的许可。
+
+[许可全文](../LICENSE) · [参与开发](../CONTRIBUTING.md)

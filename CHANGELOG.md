@@ -5,6 +5,11 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+- Apply MIT + NO CLAUDE (MITNC-1.0) to original project material. Earlier releases and third-party components keep their existing licenses.
+- Restore the logo and store badges in both README languages.
+
 ## [1.3.1] - 2026-12-19
 
 ### Fixed

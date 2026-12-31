@@ -8,7 +8,7 @@
   <a href="https://marketplace.visualstudio.com/items?itemName=MaiwulanjiangMaiming.project-manager-x"><img src="https://img.shields.io/badge/VS%20Code-Marketplace-007ACC" alt="VS Code Marketplace" height="20" /></a>
   <a href="https://open-vsx.org/extension/maiwulanjiangmaiming/project-manager-x"><img src="https://img.shields.io/open-vsx/v/maiwulanjiangmaiming/project-manager-x?label=Open%20VSX&amp;color=5B4397" alt="Open VSX version" height="20" /></a>
   <a href="https://github.com/MaiwulanjiangMaiming/Project-Manager-X"><img src="https://img.shields.io/badge/GitHub-Project--Manager--X-181717?logo=github" alt="GitHub repository" height="20" /></a>
-  <a href="https://github.com/MaiwulanjiangMaiming/Project-Manager-X/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-278451" alt="GPL-3.0 license" height="20" /></a>
+  <a href="https://github.com/MaiwulanjiangMaiming/Project-Manager-X/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-MITNC--1.0-red.svg" alt="License: MITNC-1.0" height="20" /></a>
 </p>
 
 <p align="center"><a href="https://github.com/MaiwulanjiangMaiming/Project-Manager-X/blob/main/docs/README.zh-CN.md">中文指南</a></p>
@@ -65,6 +65,10 @@ Reopen the project and run **Project Manager X: Restore Latest Context Snapshot*
 | [MatrixSpy](https://github.com/MaiwulanjiangMaiming/MatrixSpy) | Compare MATLAB `.mat` results across experiments and export the arrays you need. | [VS Code](https://marketplace.visualstudio.com/items?itemName=MaiwulanjiangMaiming.matrixspy) · [Open VSX](https://open-vsx.org/extension/maiwulanjiangmaiming/matrixspy) |
 | [NiftiSpy](https://github.com/MaiwulanjiangMaiming/NiftiSpy)   | Inspect NIfTI and NumPy volumes in a local or Remote-SSH workspace.              | [VS Code](https://marketplace.visualstudio.com/items?itemName=MaiwulanjiangMaiming.niftispy) · [Open VSX](https://open-vsx.org/extension/maiwulanjiangmaiming/niftispy)   |
 
----
+## License
 
-[GPL-3.0 license](LICENSE) · [Contributing](CONTRIBUTING.md)
+Original work in this project is available under [MIT + NO CLAUDE (MITNC-1.0)](https://github.com/the-shop/mitnc/blob/v1.0/LICENSE). This license grants no rights to Anthropic, its affiliates or other excluded parties defined in Section 2. Independent users may choose their own tools for their own purposes.
+
+[Earlier releases](https://github.com/MaiwulanjiangMaiming/Project-Manager-X/blob/358ce46d6f9318253977843a4e160c02623dab80/LICENSE) retain their original terms. Third-party components keep their own licenses.
+
+[Full license](LICENSE) · [Contributing](CONTRIBUTING.md)

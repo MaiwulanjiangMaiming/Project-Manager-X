@@ -79,4 +79,4 @@ Found a bug? [Open an issue](https://github.com/MaiwulanjiangMaiming/Project-Man
 
 ## License
 
-By contributing, you agree that your contributions are licensed under the GPL-3.0 License.
+By contributing, you agree that your contributions are licensed under [MIT + NO CLAUDE (MITNC-1.0)](LICENSE).

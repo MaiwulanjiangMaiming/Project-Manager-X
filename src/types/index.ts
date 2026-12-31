@@ -1,7 +1,7 @@
 /**
  * Project Manager X
  * Copyright (c) 2026 Maiwulanjiang Maiming <mawlan.momin@gmail.com>
- * Licensed under GPL-3.0
+ * SPDX-License-Identifier: LicenseRef-MITNC-1.0
  */
 
 export type ProjectType =
