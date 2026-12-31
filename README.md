@@ -1,8 +1,19 @@
-# Project Manager X Pro
+<h1 align="center">
+  <img src="https://raw.githubusercontent.com/MaiwulanjiangMaiming/Project-Manager-X/main/resources/icon.png" alt="Project Manager X Pro Logo" width="104" />
+  <br />
+  Project Manager X Pro
+</h1>
+
+<p align="center">
+  <a href="https://marketplace.visualstudio.com/items?itemName=MaiwulanjiangMaiming.project-manager-x"><img src="https://img.shields.io/badge/VS%20Code-Marketplace-007ACC" alt="VS Code Marketplace" height="20" /></a>
+  <a href="https://open-vsx.org/extension/maiwulanjiangmaiming/project-manager-x"><img src="https://img.shields.io/open-vsx/v/maiwulanjiangmaiming/project-manager-x?label=Open%20VSX&amp;color=5B4397" alt="Open VSX version" height="20" /></a>
+  <a href="https://github.com/MaiwulanjiangMaiming/Project-Manager-X"><img src="https://img.shields.io/badge/GitHub-Project--Manager--X-181717?logo=github" alt="GitHub repository" height="20" /></a>
+  <a href="https://github.com/MaiwulanjiangMaiming/Project-Manager-X/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-278451" alt="GPL-3.0 license" height="20" /></a>
+</p>
+
+<p align="center"><a href="https://github.com/MaiwulanjiangMaiming/Project-Manager-X/blob/main/docs/README.zh-CN.md">中文指南</a></p>
 
 **Switch VS Code workspaces and pick up where you left off.** Keep local folders and remote projects together, track tasks across repositories and remember which files were open, where your cursor was and what to do next.
-
-[VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=MaiwulanjiangMaiming.project-manager-x) · [Open VSX](https://open-vsx.org/extension/maiwulanjiangmaiming/project-manager-x) · [中文指南](docs/README.zh-CN.md) · [GitHub](https://github.com/MaiwulanjiangMaiming/Project-Manager-X)
 
 ![Two Project Manager X sidebar views showing a tagged project library and the tasks for NiftiSpy](docs/images/project-manager-tasks.png)
 

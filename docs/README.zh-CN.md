@@ -1,8 +1,19 @@
-# Project Manager X Pro
+<h1 align="center">
+  <img src="https://raw.githubusercontent.com/MaiwulanjiangMaiming/Project-Manager-X/main/resources/icon.png" alt="Project Manager X Pro Logo" width="104" />
+  <br />
+  Project Manager X Pro
+</h1>
+
+<p align="center">
+  <a href="https://marketplace.visualstudio.com/items?itemName=MaiwulanjiangMaiming.project-manager-x"><img src="https://img.shields.io/badge/VS%20Code-Marketplace-007ACC" alt="VS Code Marketplace" height="20" /></a>
+  <a href="https://open-vsx.org/extension/maiwulanjiangmaiming/project-manager-x"><img src="https://img.shields.io/open-vsx/v/maiwulanjiangmaiming/project-manager-x?label=Open%20VSX&amp;color=5B4397" alt="Open VSX version" height="20" /></a>
+  <a href="https://github.com/MaiwulanjiangMaiming/Project-Manager-X"><img src="https://img.shields.io/badge/GitHub-Project--Manager--X-181717?logo=github" alt="GitHub repository" height="20" /></a>
+  <a href="https://github.com/MaiwulanjiangMaiming/Project-Manager-X/blob/main/LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-278451" alt="GPL-3.0 license" height="20" /></a>
+</p>
+
+<p align="center"><a href="https://github.com/MaiwulanjiangMaiming/Project-Manager-X/blob/main/README.md">English</a></p>
 
 **在 VS Code 里切换项目，回来时接着上次的位置继续。** 本地文件夹和远程工作区可以放在同一个列表里。你可以跨项目管理任务，也可以在切换前记下打开的文件、光标位置和下一步计划。
-
-[VS Code 扩展商店](https://marketplace.visualstudio.com/items?itemName=MaiwulanjiangMaiming.project-manager-x) · [Open VSX](https://open-vsx.org/extension/maiwulanjiangmaiming/project-manager-x) · [English](../README.md) · [GitHub](https://github.com/MaiwulanjiangMaiming/Project-Manager-X)
 
 ![Project Manager X 的两个侧栏页面，左侧是按标签分组的项目，右侧是 NiftiSpy 的任务列表](images/project-manager-tasks.png)
 
